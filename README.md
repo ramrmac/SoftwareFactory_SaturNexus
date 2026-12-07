@@ -1,13 +1,13 @@
 # Saturn Nexus
 
-Saturn Nexus es una Software Factory centralizada en preparación. Esta entrega implementa únicamente la Fundación 1A: estructura inicial, backend FastAPI con una comprobación de salud y frontend React que consulta el backend.
+Saturn Nexus es una Software Factory centralizada en preparación. Las fundaciones 1A y 1B establecen la aplicación mínima, la comunicación frontend/backend y la infraestructura de persistencia SQLite. No incluyen módulos de negocio.
 
 ## Stack
 
 - Backend: Python 3.11+, FastAPI, Uvicorn y Pydantic Settings.
 - Pruebas backend: Pytest y HTTPX.
 - Frontend: React, TypeScript, Vite y npm.
-- Persistencia prevista: SQLite; **no implementada en esta fase**.
+- Persistencia: SQLite con SQLAlchemy 2 y migraciones Alembic.
 
 ## Estructura
 
@@ -17,7 +17,9 @@ backend/
     api/routes/        Endpoints HTTP
     core/              Configuración y aspectos transversales
     modules/           Espacio para módulos de dominio posteriores
-    infrastructure/    Adaptadores técnicos posteriores
+    infrastructure/
+      persistence/     SQLite, sesiones, migraciones y backup
+  migrations/          Revisiones Alembic
   tests/               Pruebas del backend
 frontend/
   src/app/             Composición de la interfaz
@@ -36,7 +38,7 @@ scripts/               Scripts de desarrollo
 
 - Python 3.11 o superior.
 - Node.js y npm.
-- No se requieren Ollama, PI, Docker, SQLite instalado, credenciales ni servicios cloud para esta fase.
+- No se requieren Ollama, PI, Docker, un servidor SQLite separado, credenciales ni servicios cloud.
 
 ## Iniciar backend
 
@@ -47,8 +49,11 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
+alembic -c alembic.ini upgrade head
 uvicorn app.main:app --reload
 ```
+
+Si pip falla en Windows con `CERTIFICATE_VERIFY_FAILED` y el certificado necesario está en el almacén del sistema, usa `python -m pip install --use-feature=truststore -e ".[dev]"`. Este método conserva la validación TLS.
 
 Si `pip` en Windows falla con `CERTIFICATE_VERIFY_FAILED`, y el certificado raíz necesario ya está instalado en el almacén de certificados de Windows, instala usando el almacén de confianza del sistema:
 
@@ -67,6 +72,23 @@ Configuración centralizada por variables de entorno:
 | `SATURN_ENVIRONMENT` | `development` | Entorno; deshabilita OpenAPI fuera de desarrollo. |
 | `SATURN_API_V1_PREFIX` | `/api/v1` | Prefijo de la API. |
 | `SATURN_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Orígenes permitidos, separados por comas. |
+| `SATURN_DATABASE_PATH` | `data/database/saturn_nexus.sqlite3` | Archivo SQLite; rutas relativas se resuelven desde la raíz del repositorio. `:memory:` habilita una base en memoria. |
+
+Importar la aplicación o los módulos de persistencia no crea directorios ni archivos. La conexión/creación se solicita explícitamente con `create_database()`; Alembic crea el archivo al ejecutar una migración. El endpoint `/api/v1/health` no depende de la base.
+
+## Persistencia y migraciones
+
+La configuración, sesiones, metadata, repositorios y backup se describen en [docs/architecture/PERSISTENCE.md](docs/architecture/PERSISTENCE.md). La instalación incluye SQLAlchemy 2 y Alembic. Desde `backend/`, aplica o revierte la revisión:
+
+```powershell
+alembic -c alembic.ini upgrade head
+alembic -c alembic.ini current
+alembic -c alembic.ini downgrade base
+```
+
+La revisión inicial solo registra la versión técnica de Alembic; no hay tablas de negocio. Los comandos de migración y creación de base son explícitos. Las pruebas usan únicamente rutas temporales.
+
+Las funciones `create_backup`, `verify_integrity` y `restore_backup` usan la API SQLite de backup. La restauración exige destino y ruta activa explícitos, rechaza la base activa y no sustituye un destino existente sin `overwrite=True`.
 
 ## Iniciar frontend
 
@@ -96,7 +118,9 @@ python -m pytest
 - Cliente centralizado del frontend para consultar salud.
 - Interfaz inicial que muestra conexión, carga o error sin bloquear la página.
 - Pruebas unitarias del endpoint y la configuración de la API.
+- Persistencia SQLite explícita con SQLAlchemy 2, sesiones con commit/rollback y migraciones Alembic.
+- Verificación de integridad, backup consistente y restauración protegida.
 
 ## Fuera de alcance / pendiente
 
-No están implementados autenticación, persistencia, proyectos, tareas, agentes, orquestación, dashboard administrativo, integraciones con PI/Ollama ni servicios cloud. SQLite se reserva para Fundación 1B. No se creó una base de datos en esta entrega.
+No están implementados autenticación, modelos de negocio, proyectos, tareas, agentes, orquestación, dashboard administrativo, integraciones con PI/Ollama ni servicios cloud. La revisión inicial no crea tablas de negocio. No se crea una base de desarrollo hasta que se invoque explícitamente una conexión o migración.
