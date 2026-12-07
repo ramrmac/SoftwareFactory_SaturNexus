@@ -14,6 +14,10 @@ SUPPORTED_EVENT_TYPES = frozenset(
         "factory.identity.created",
         "factory.identity.updated",
         "factory.configuration.changed",
+        "project.created",
+        "project.updated",
+        "project.archived",
+        "project.restored",
     }
 )
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024

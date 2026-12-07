@@ -119,6 +119,12 @@ python -m pytest
 
 ## Fuera de alcance / pendiente
 
-No están implementados autenticación, organizaciones, proyectos, tareas, agentes, orquestación, dashboard administrativo, publicación asíncrona de eventos, integraciones con PI/Ollama ni servicios cloud. La inicialización explícita de identidad es el único evento inicial automático. No se crea una base de desarrollo al arrancar la API.
+La etapa Project Manager agrega el registro y ciclo de vida de proyectos descritos abajo. Siguen pendientes autenticacion multiusuario, organizaciones, tareas, agentes, orquestacion, dashboard, PI/Ollama y servicios cloud. No hay eliminacion fisica ni operaciones sobre rutas externas.
 
 La arquitectura de identidad está en [FACTORY-IDENTITY.md](docs/architecture/FACTORY-IDENTITY.md); el event system en [EVENT-SYSTEM.md](docs/architecture/EVENT-SYSTEM.md), con su contrato en [EVENT-ENVELOPE-V1.md](docs/contracts/EVENT-ENVELOPE-V1.md).
+
+## Project Manager
+
+Foundation 1D adds a local project registry. The versioned API can create, retrieve, list with filters, update metadata, archive, and restore projects. Each project is referenced by a stable global_project_id UUID. Project writes and their domain events share one transaction. root_path is metadata only and does not create or modify directories.
+
+See [PROJECT-MANAGER.md](docs/architecture/PROJECT-MANAGER.md) and [Project V1](docs/contracts/PROJECT-V1.md). Endpoints: POST/GET /api/v1/projects, GET/PATCH /api/v1/projects/{global_project_id}, and POST /api/v1/projects/{global_project_id}/archive or /restore. The API is local and has no multi-user authentication.

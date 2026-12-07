@@ -310,6 +310,7 @@ def test_foundation_migration_up_down_is_reversible_on_temp_database(
     FactoryIdentityService().initialize(database)
     database.close()
     config = Config(str(ALEMBIC_INI))
+    command.downgrade(config, "0002_factory_identity_events")
 
     with closing(sqlite3.connect(path)) as connection:
         tables = {
