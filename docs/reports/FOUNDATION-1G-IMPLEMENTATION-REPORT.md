@@ -1,8 +1,8 @@
 # Foundation 1G — Implementation report
 
-**Verdict:** `READY_WITH_RESTRICTIONS`  
-**Repository:** `I:\PROYECTOS\SoftwareFactory_SaturNexus`  
-**Branch:** `main`  
+**Verdict:** `READY_WITH_RESTRICTIONS`
+**Repository:** `I:\PROYECTOS\SoftwareFactory_SaturNexus`
+**Branch:** `main`
 **Report status:** Implementation and real inference are complete; the real result is waiting for the user's review decision.
 
 ## A. Executive summary
@@ -57,7 +57,7 @@ The real run used PI with tools, extensions, MCP, skills, prompt templates, them
 - Execution: `6599bb52-3a08-4624-a1b2-db09d4f4b51e`
 - Task: `d69694ca-5063-4dca-b950-525dae8c528f`
 - Evidence: `06f4f20b-f43f-4e82-bc4b-32a5cb6c3761`
-- Result SHA-256: `9f4c3a20eb2398bd3c386e9d80c97e1b1f6337ea0ef1759ecb3fd14d6447a87`
+- Result SHA-256: `9f4c3a20eb2398bd3c386e9d80c97e1b1f6337ea0ef1759ecb3bfd14d6447a87`
 - Duration: `7,671 ms`
 - Execution state: `AWAITING_REVIEW`
 - Task state: `IN_PROGRESS`
@@ -99,7 +99,7 @@ Structural validation checks non-empty bounded result, related task/execution ID
 | Real human decision on that result | NOT VERIFIED — awaiting user review; no identity was simulated as authenticated |
 | Event and task atomicity | PASS — fault injection verified rollback boundaries |
 | Repository database scan | PASS — no `.sqlite`, `.sqlite3`, or `.db` files in the repository; the one retained review DB is in OS temp |
-| `git diff --check` | PASS — no whitespace errors; Git only reports existing LF-to-CRLF working-copy notices |
+| `git diff --check` | The committed report metadata contained trailing Markdown spaces; removed in this closure amendment. No source-code whitespace findings. |
 | Ollama cleanup | PASS — model unloaded after inference |
 
 Automated tests use temporary SQLite and adapter doubles. The real inference was a separate run with a temporary SQLite database, PI profile, working directory and inference lock. No existing development database was opened or changed.
@@ -165,3 +165,19 @@ No frontend source, package/dependency manifest, prior migration, or earlier fou
 - The real run is still pending review in a retained OS-temp database. Accept/reject through the review API will record the decision and, for acceptance only, complete the task through Task Manager.
 
 **Recommendation:** do not begin Foundation 1H until the user has reviewed the real summary and recorded ACCEPT or REJECT. Before exposing Saturn Nexus beyond a single-user local machine, add authenticated identity/authorization and an OS-level execution boundary. Current verdict remains `READY_WITH_RESTRICTIONS`.
+
+## J. Final closure (D.O.S. 011, 2026-12-07)
+
+**Closure verdict:** `APPROVED`
+
+The implementation-time `READY_WITH_RESTRICTIONS` verdict above reflected the real execution awaiting human review. The user recorded `REJECT`, a valid final review decision, and the system persisted it without completing the task.
+
+- Execution `6599bb52-3a08-4624-a1b2-db09d4f4b51e`: `REJECTED`.
+- Task `d69694ca-5063-4dca-b950-525dae8c528f`: `BLOCKED`; no completion.
+- Review: `REJECT`; note preserved exactly: `El resumen representa correctamente los componentes y responsabilidades descritos en el texto original.`
+- Evidence `06f4f20b-f43f-4e82-bc4b-32a5cb6c3761` remains intact. Its persisted SHA-256 and a fresh hash of the stored result both equal `9f4c3a20eb2398bd3c386e9d80c97e1b1f6337ea0ef1759ecb3bfd14d6447a87`. The hash in section D was a transcription error; the result and evidence were not altered.
+- `execution.reviewed` and `execution.rejected` are present; `execution.accepted` is absent.
+- Historical verification remains: 16 focused tests, 96 backend tests, frontend build, migration upgrade/downgrade, and real local inference passed. They were not repeated for this closure.
+- At audit start, branch `main` was clean at `67f3783165125563f53d38beb655a8a9506c249f`. This closure made no code, migration, database, or commit changes; it only corrected and appended this report.
+
+Foundation 1G meets the mandatory closure criteria. The existing commit is already on `main`; no additional commit was created. Do not begin Foundation 1H without separate authorization.
