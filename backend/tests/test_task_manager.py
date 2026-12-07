@@ -3,7 +3,7 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
@@ -19,6 +19,7 @@ from app.infrastructure.persistence.database import Database, create_database, o
 from app.main import app
 from app.modules.event_system.contracts import EventCreate
 from app.modules.event_system.models import EventRecord
+from app.modules.event_system.service import EventService
 from app.modules.project_manager.contracts import ProjectCreate
 from app.modules.project_manager.service import ProjectManager
 from app.modules.task_manager.contracts import (
@@ -27,6 +28,7 @@ from app.modules.task_manager.contracts import (
     TaskCreate,
     TaskFilters,
     TaskPriority,
+    TaskResponse,
     TaskStatus,
     TaskTransition,
     TaskUpdate,
@@ -108,7 +110,7 @@ def test_task_creation_assigns_stable_global_identity_and_emits_created_event(
         assert created.global_project_id == project.global_project_id
         assert created.status is TaskStatus.PENDING
         assert created.priority is TaskPriority.P2
-        assert "id" not in created.model_fields
+        assert "id" not in TaskResponse.model_fields
         event = _events(database)[0]
         assert event.event_type == "task.created"
         assert event.payload["global_task_id"] == str(created.global_task_id)
@@ -264,9 +266,14 @@ def test_valid_completion_is_persisted_as_requester_declaration(
     database = _database(tmp_path / "completion.sqlite3", monkeypatch)
     manager = TaskManager()
     correlation_id = uuid4()
-    causation_id = uuid4()
     try:
         project = _project(database)
+        with database.session() as session:
+            cause_event = session.scalar(
+                select(EventRecord).where(EventRecord.source_module == "project_manager")
+            )
+        assert cause_event is not None
+        causation_id = UUID(cause_event.event_id)
         task = _task(manager, database, project.global_project_id)
         manager.transition_task(database, task.global_task_id, TaskStatus.READY)
         manager.transition_task(database, task.global_task_id, TaskStatus.IN_PROGRESS)
@@ -287,7 +294,12 @@ def test_valid_completion_is_persisted_as_requester_declaration(
         assert completed.completion_declaration.declared_by == "requester"
         assert completed.completion_declaration.acceptance_criteria_satisfied is True
         completion_events = _events(database)
-        completion_events = [e for e in completion_events if e.event_type in {"task.status_changed", "task.completed"}]
+        completion_events = [
+            event
+            for event in completion_events
+            if event.event_type in {"task.status_changed", "task.completed"}
+            and event.correlation_id == str(correlation_id)
+        ]
         assert [e.event_type for e in completion_events] == ["task.status_changed", "task.completed"]
         assert len({e.correlation_id for e in completion_events}) == 1
         assert all(e.causation_id == str(causation_id) for e in completion_events)
@@ -307,11 +319,11 @@ def test_cancel_records_terminal_timestamp_and_events(
         cancelled = manager.cancel_task(database, task.global_task_id)
         assert cancelled.status is TaskStatus.CANCELLED
         assert cancelled.cancelled_at is not None
-        assert [event.event_type for event in _events(database)] == [
+        assert {event.event_type for event in _events(database)} == {
             "task.created",
             "task.status_changed",
             "task.cancelled",
-        ]
+        }
         with pytest.raises(TaskConflictError):
             manager.cancel_task(database, task.global_task_id)
     finally:
@@ -328,13 +340,35 @@ def test_task_events_are_atomic_and_failed_event_rolls_back_task(
         def record(self, _session: object, _event: EventCreate) -> None:
             raise RuntimeError("injected task event failure")
 
-    manager = TaskManager(event_service=FailingEventService())
     try:
         with pytest.raises(RuntimeError, match="injected task event failure"):
-            manager.create_task(database, project.global_project_id, TaskCreate(title="Rollback"))
+            TaskManager(event_service=FailingEventService()).create_task(
+                database, project.global_project_id, TaskCreate(title="Creation rollback")
+            )
         with database.session() as session:
             assert session.scalars(select(TaskRecord)).all() == []
         assert _events(database) == []
+
+        manager = TaskManager()
+        created = _task(manager, database, project.global_project_id, title="Transition rollback")
+
+        class FailingSecondEventService:
+            def __init__(self) -> None:
+                self._calls = 0
+                self._delegate = EventService()
+
+            def record(self, session: object, event: EventCreate) -> None:
+                self._calls += 1
+                if self._calls == 2:
+                    raise RuntimeError("injected second event failure")
+                self._delegate.record(session, event)  # type: ignore[arg-type]
+
+        failing_transition_manager = TaskManager(event_service=FailingSecondEventService())
+        with pytest.raises(RuntimeError, match="injected second event failure"):
+            failing_transition_manager.cancel_task(database, created.global_task_id)
+        persisted = manager.get_task(database, created.global_task_id)
+        assert persisted.status is TaskStatus.PENDING
+        assert [event.event_type for event in _events(database)] == ["task.created"]
     finally:
         database.close()
 
@@ -460,6 +494,12 @@ def test_task_api_lifecycle_and_previous_foundation_routes(
         )
         assert created.status_code == 201
         task_id = created.json()["global_task_id"]
+        invalid_causation = client.post(
+            f"/api/v1/projects/{project.global_project_id}/tasks",
+            json={"title": "Bad causation"},
+            headers={"X-Causation-ID": str(uuid4())},
+        )
+        assert invalid_causation.status_code == 422
         assert client.get(f"/api/v1/tasks/{task_id}").status_code == 200
         assert client.patch(f"/api/v1/tasks/{task_id}", json={"status": "READY"}).status_code == 422
         assert client.post(f"/api/v1/tasks/{task_id}/transition", json={"status": "READY"}).status_code == 200

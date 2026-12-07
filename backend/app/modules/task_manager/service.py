@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.infrastructure.persistence.database import Database
 from app.modules.event_system.contracts import EventCreate
+from app.modules.event_system.repository import EventCausationError
 from app.modules.event_system.service import EventService
-from app.modules.project_manager.contracts import ProjectStatus
+from app.modules.project_manager.contracts import ProjectResponse, ProjectStatus
 from app.modules.project_manager.exceptions import ProjectNotFoundError
 from app.modules.project_manager.service import ProjectManager
 from app.modules.task_manager.contracts import (
@@ -266,13 +267,15 @@ class TaskManager:
             causation_id=causation_id,
         )
 
-    def _require_project(self, database: Database, global_project_id: UUID):
+    def _require_project(self, database: Database, global_project_id: UUID) -> ProjectResponse:
         try:
             return self._project_manager.get_project(database, global_project_id)
         except ProjectNotFoundError as exc:
             raise TaskProjectNotFoundError("Owning project was not found") from exc
 
-    def _require_active_project(self, database: Database, global_project_id: UUID):
+    def _require_active_project(
+        self, database: Database, global_project_id: UUID
+    ) -> ProjectResponse:
         project = self._require_project(database, global_project_id)
         if project.status is ProjectStatus.ARCHIVED:
             raise TaskConflictError("Tasks cannot be created in an archived project")
@@ -352,13 +355,16 @@ class TaskManager:
         correlation_id: UUID | None,
         causation_id: UUID | None,
     ) -> None:
-        self._event_service.record(
-            session,
-            EventCreate(
-                event_type=event_type,
-                source_module="task_manager",
-                correlation_id=correlation_id or uuid4(),
-                causation_id=causation_id,
-                payload=payload,
-            ),
-        )
+        try:
+            self._event_service.record(
+                session,
+                EventCreate(
+                    event_type=event_type,
+                    source_module="task_manager",
+                    correlation_id=correlation_id or uuid4(),
+                    causation_id=causation_id,
+                    payload=payload,
+                ),
+            )
+        except EventCausationError as exc:
+            raise TaskValidationError("causation_id must identify an existing event") from exc

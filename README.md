@@ -119,7 +119,7 @@ python -m pytest
 
 ## Fuera de alcance / pendiente
 
-La etapa Project Manager agrega el registro y ciclo de vida de proyectos descritos abajo. Siguen pendientes autenticacion multiusuario, organizaciones, tareas, agentes, orquestacion, dashboard, PI/Ollama y servicios cloud. No hay eliminacion fisica ni operaciones sobre rutas externas.
+Task Manager is now implemented for the local project registry. Still pending: multi-user authentication, organizations, agents, orchestration, dashboard, PI/Ollama and cloud services. Tasks are managed only; they are not assigned or executed.
 
 La arquitectura de identidad está en [FACTORY-IDENTITY.md](docs/architecture/FACTORY-IDENTITY.md); el event system en [EVENT-SYSTEM.md](docs/architecture/EVENT-SYSTEM.md), con su contrato en [EVENT-ENVELOPE-V1.md](docs/contracts/EVENT-ENVELOPE-V1.md).
 
@@ -128,3 +128,6 @@ La arquitectura de identidad está en [FACTORY-IDENTITY.md](docs/architecture/FA
 Foundation 1D adds a local project registry. The versioned API can create, retrieve, list with filters, update metadata, archive, and restore projects. Each project is referenced by a stable global_project_id UUID. Project writes and their domain events share one transaction. root_path is metadata only and does not create or modify directories.
 
 See [PROJECT-MANAGER.md](docs/architecture/PROJECT-MANAGER.md) and [Project V1](docs/contracts/PROJECT-V1.md). Endpoints: POST/GET /api/v1/projects, GET/PATCH /api/v1/projects/{global_project_id}, and POST /api/v1/projects/{global_project_id}/archive or /restore. The API is local and has no multi-user authentication.
+## Task Manager
+
+Foundation 1E adds project-scoped tasks with stable global_task_id UUIDs, priorities P0-P3, controlled lifecycle transitions, requester-declared completion, and atomic Event V1 records. See docs/architecture/TASK-MANAGER.md and docs/contracts/TASK-V1.md. API routes are under /api/v1/projects/{global_project_id}/tasks and /api/v1/tasks/{global_task_id}. Task management does not execute tasks or assign agents.

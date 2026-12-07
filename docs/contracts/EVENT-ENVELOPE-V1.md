@@ -45,3 +45,27 @@
 Payload rechaza claves no string, valores no serializables, números no finitos, claves estructurales raíz y nombres de campos sensibles (`password`, `secret`, `api_key`, `token`, `authorization`, `credential`, `private_key`, incluidas variantes normalizadas). No es posible detectar con fiabilidad secretos embebidos en texto: el productor es responsable de no enviarlos.
 
 Los envelopes persistidos son append-only. La API y el repositorio no exponen actualización ni borrado; triggers de SQLite bloquean ambos. Eventos se consultan en orden ascendente por `occurred_at`, `recorded_at` y `event_id`.
+
+## Aclaracion de compatibilidad: nombres de eventos en V1
+
+Esta seccion actualiza la regla de event_type y la lista de tipos admitidos descritas anteriormente. El envelope continua en schema_version 1 y conserva exactamente sus campos y tipos.
+
+La gramatica es: ^[a-z0-9]+(?:[._-][a-z0-9]+)*$. Cada segmento contiene letras minusculas ASCII o digitos y tiene al menos un caracter. Los separadores punto, guion bajo y guion se pueden combinar, pero no estar consecutivos ni al inicio o al final. Mayusculas y espacios no se normalizan; se rechazan.
+
+Tipos admitidos por esta fase:
+
+- factory.initialized
+- factory.identity.created
+- factory.identity.updated
+- factory.configuration.changed
+- project.created
+- project.updated
+- project.archived
+- project.restored
+- task.created
+- task.updated
+- task.status_changed
+- task.completed
+- task.cancelled
+
+Nombres como task.configuration-updated y task.v2.status_changed cumplen la gramatica, pero no estan registrados y por ello no se aceptan como eventos en esta fase. La ampliacion no altera correlation_id, causation_id, schema_version, validacion ni limites de payload, persistencia append-only o consultas. No crea Event V2.

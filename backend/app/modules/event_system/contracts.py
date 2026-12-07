@@ -26,7 +26,7 @@ SUPPORTED_EVENT_TYPES = frozenset(
     }
 )
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024
-_EVENT_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$")
+_EVENT_TYPE_PATTERN = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
 _SOURCE_MODULE_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 _RESERVED_PAYLOAD_KEYS = frozenset(
     {
@@ -94,12 +94,11 @@ def _validate_payload(value: Any) -> dict[str, Any]:
 
 
 def _normalize_event_type(value: str) -> str:
-    normalized = value.strip().lower()
-    if not _EVENT_TYPE_PATTERN.fullmatch(normalized):
-        raise ValueError("event_type must be a normalized dotted identifier")
-    if normalized not in SUPPORTED_EVENT_TYPES:
+    if not _EVENT_TYPE_PATTERN.fullmatch(value):
+        raise ValueError("event_type must use lowercase alphanumeric segments separated by '.', '_' or '-'")
+    if value not in SUPPORTED_EVENT_TYPES:
         raise ValueError("event_type is not supported in this foundation")
-    return normalized
+    return value
 
 
 def _normalize_source_module(value: str) -> str:

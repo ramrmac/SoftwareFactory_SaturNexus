@@ -137,7 +137,7 @@ def test_events_validate_payload_and_round_trip(tmp_path: Path, monkeypatch: pyt
             created = service.record(
                 session,
                 EventCreate(
-                    event_type="FACTORY.CONFIGURATION.CHANGED",
+                    event_type="factory.configuration.changed",
                     source_module="factory_configuration",
                     payload={"setting": "retention_days", "value": 30},
                 ),
