@@ -3,7 +3,7 @@
 **Fecha:** 2026-12-07  
 **Repositorio:** `I:\PROYECTOS\SoftwareFactory_SaturNexus`  
 **Rama al iniciar:** `main`, limpia, Fundación 1A comprometida  
-**Veredicto:** `REJECTED`
+**Veredicto del primer intento:** `REJECTED` (reevaluado en la sección 13)
 
 ## 1. Resumen ejecutivo
 
@@ -11,7 +11,7 @@ Se añadió la infraestructura de persistencia prevista: resolución de rutas in
 
 No se creó ninguna base SQLite, tabla de negocio, ni conexión desde el arranque de FastAPI. Las diez pruebas de persistencia están preparadas para usar solamente `tmp_path` o `:memory:`.
 
-La entrega no puede aceptarse todavía: el entorno no tiene SQLAlchemy ni Alembic y dos intentos de instalación con TLS validado no pudieron completar. La suite se detiene en la recolección por `ModuleNotFoundError: No module named 'alembic'`; por tanto, migraciones, sesiones, backup y restauración no están ejecutados ni verificados. La compilación sintáctica sí pasa; las dos pruebas de Fundación 1A y el build frontend siguen pasando.
+El primer intento no pudo verificarse porque pip no instaló SQLAlchemy ni Alembic. El bloqueo se diagnosticó y resolvió en la reevaluación de la sección 13; allí se registran el bootstrap seguro de pip, la instalación final de dependencias y las pruebas completas.
 
 ## 2. Protección del repositorio
 
@@ -70,7 +70,7 @@ Declaradas en `backend/pyproject.toml`:
 - `SQLAlchemy>=2.0,<3.0`
 - `alembic>=1.13,<2.0`
 
-El entorno contiene FastAPI/Pydantic Settings de Fundación 1A, pero **no** SQLAlchemy ni Alembic. La instalación editable con extras de desarrollo no finalizó, por lo que las nuevas dependencias no se instalaron.
+Al cerrar el primer intento, el entorno contenía FastAPI/Pydantic Settings de Fundación 1A, pero no SQLAlchemy ni Alembic. La reevaluación posterior instaló las dependencias que faltaban; véase la sección 13.
 
 Intentos:
 
@@ -79,7 +79,7 @@ Intentos:
 
 ## 6. Comandos utilizados
 
-Desde `backend/`:
+Comandos del primer intento desde `backend/`:
 
 ```powershell
 python -m pip install -e ".[dev]" --disable-pip-version-check --use-feature=truststore
@@ -92,7 +92,7 @@ python -m pytest -q tests/test_config.py tests/test_health.py
 
 Además se parseó `pyproject.toml` con `tomllib`, se validó con la biblioteca estándar que un URI `file:///...?...mode=ro` funciona con SQLite en un directorio temporal y se buscó la existencia de archivos de base de datos en el repositorio.
 
-No se ejecutaron comandos Alembic ni se conectó una base de desarrollo.
+No se ejecutaron comandos Alembic en la primera ejecución. La reevaluación no conectó una base de desarrollo; las migraciones up/down corrieron dentro de pruebas aisladas en rutas temporales.
 
 ## 7. Pruebas y resultados
 
@@ -103,60 +103,88 @@ No se ejecutaron comandos Alembic ni se conectó una base de desarrollo.
 | URI SQLite read-only con archivo temporal | **PASS** — `PRAGMA integrity_check` devolvió `ok`. |
 | Pruebas existentes de Fundación 1A | **PASS** — 2 passed; una advertencia de deprecación Starlette/HTTPX. |
 | Build frontend de Fundación 1A | **PASS** — Vite compiló 33 módulos. |
-| Suite completa tras añadir persistencia | **BLOCKED** — error durante recolección por falta de Alembic. |
-| Diez pruebas de persistencia | **NOT RUN** — faltan SQLAlchemy y Alembic. |
-| Aplicar/revertir migración inicial | **NOT RUN** — no se ejecutó Alembic. |
-| Crear conexión, commit/rollback, pool en memoria | **NOT RUN** — no se pudo importar SQLAlchemy. |
-| Verificar backup/restore e integridad del backup | **NOT RUN** — funciones añadidas, pero dependencia no disponible. |
-| No crear una base durante importación/pruebas | **PASS por inspección y búsqueda** — no hay base en el repositorio; prueba automatizada aún bloqueada. |
+| Suite completa tras añadir persistencia | **BLOCKED en el primer intento** — reevaluación y resultado actual en sección 13. |
+| Diez pruebas de persistencia | **NOT RUN en el primer intento** — reevaluación en sección 13. |
+| Aplicar/revertir migración inicial | **NOT RUN en el primer intento** — reevaluación en sección 13. |
+| Crear conexión, commit/rollback, pool en memoria | **NOT RUN en el primer intento** — reevaluación en sección 13. |
+| Verificar backup/restore e integridad del backup | **NOT RUN en el primer intento** — reevaluación en sección 13. |
+| No crear una base durante importación/pruebas | **PASS por inspección** — validación automatizada añadida en la reevaluación. |
 
 Las pruebas declaradas en `test_persistence.py` cubren: ruta absoluta; ruta relativa no dependiente del CWD; importación sin side effects; creación explícita/conexión; commit, rollback y cierre; `:memory:` compartida; migración up/down; integrity check y corrupción; backup consistente; restore con protección de base activa y overwrite explícito. Todas usan temporales o memoria.
 
 ## 8. Problemas encontrados
 
-La instalación de SQLAlchemy/Alembic continúa bloqueada por la cadena TLS del entorno, incluso tras utilizar la opción de confianza del sistema. El primer intento falla dentro del entorno aislado de build y el segundo queda sin progreso. Se respetó el máximo de dos intentos; no se relajó TLS.
+En el primer intento, la descarga falló por TLS incluso usando `truststore`. El diagnóstico posterior identificó que el TLS nativo de Windows confiaba en `AVG Web/Mail Shield Root`, pero el pip 24.0 instalado no aceptaba esa cadena. La sección 13 documenta el método de bootstrap que lo resolvió sin relajar TLS.
 
 ## 9. Limitaciones conocidas
 
-- Las nuevas dependencias no están instaladas localmente; los módulos de persistencia y tests no pueden importarse en el entorno actual.
-- La lógica de Alembic, creación de schema, transacciones, backup y restore requiere instalar dependencias y pasar pruebas antes de uso.
+- Las pruebas pasaron en el entorno virtual local, pero no sustituyen pruebas en otras versiones/plataformas.
 - No existe una entidad de dominio ni una tabla de negocio en esta fase.
 - La tabla técnica `alembic_version` se crea solo al migrar. Al bajar a `base`, Alembic conserva la tabla vacía.
 - No se habilita WAL; la decisión deberá revisarse con mediciones si aumenta la concurrencia.
 
 ## 10. Procedimiento para continuar
 
-Desde `backend/`, en un entorno donde pip pueda validar TLS:
+Desde la raíz del repositorio en Windows:
 
 ```powershell
-python -m pip install -e ".[dev]" --use-feature=truststore
-python -m pytest -q
-alembic -c alembic.ini upgrade head
-alembic -c alembic.ini current
-alembic -c alembic.ini downgrade base
+.\scripts\bootstrap-pip.ps1 -PythonPath .\backend\.venv\Scripts\python.exe
+Set-Location backend
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Las dos pruebas Alembic automatizadas fijan `SATURN_DATABASE_PATH` a `tmp_path`. Para cualquier comando manual de migración, revisar `SATURN_DATABASE_PATH` antes de ejecutar; `upgrade` crea explícitamente la base configurada.
+El bootstrap descarga el wheel oficial usando Schannel, verifica su SHA-256 contra metadata autenticada de PyPI y lo instala offline. Las pruebas Alembic fijan `SATURN_DATABASE_PATH` a `tmp_path`; no se deben ejecutar migraciones manuales contra la ruta predeterminada durante la validación.
 
 ## 11. Criterios de aceptación
 
 | Criterio | Estado |
 |---|---|
-| SQLAlchemy funciona | **FAIL / no instalado** |
-| Alembic funciona | **FAIL / no instalado ni ejecutado** |
-| Creación de base explícita | **PASS por diseño/código; test pendiente** |
-| Rutas independientes del CWD | **PASS por diseño/código; prueba pendiente** |
-| Import sin efectos secundarios | **PASS por inspección; subprocess test pendiente** |
-| SQLite en memoria | **FAIL / prueba pendiente por dependencia** |
-| Commit y rollback | **FAIL / prueba pendiente por dependencia** |
-| Migraciones aplican y revierten | **FAIL / no ejecutado** |
-| Backup y restauración probados | **FAIL / no ejecutados** |
-| Pruebas no acceden a bases reales | **PASS por diseño de fixtures temporales; no ejecutadas** |
-| Fundación 1A continúa funcionando | **PASS** — 2 pruebas y build frontend aprobados |
-| Documentación coherente | **PASS** — README y arquitectura describen el alcance y bloqueo real |
+| SQLAlchemy funciona | **PASS** — 2.1.10 importado y probado. |
+| Alembic funciona | **PASS** — 1.20.1; revisión inicial aplicada y revertida dentro de pytest/`tmp_path`. |
+| Creación de base explícita | **PASS** — prueba temporal aprobada. |
+| Rutas independientes del CWD | **PASS** — prueba temporal aprobada. |
+| Import sin efectos secundarios | **PASS** — prueba en subprocess aprobada. |
+| SQLite en memoria | **PASS** — la misma base vive entre scopes de sesión. |
+| Commit y rollback | **PASS** — persistencia, rollback y cierre probados. |
+| Migraciones aplican y revierten | **PASS** — prueba up/down aprobada en archivo temporal. |
+| Backup y restauración probados | **PASS** — integridad, protección de destino y restauración aprobadas. |
+| Pruebas no acceden a bases reales | **PASS** — las pruebas usan `tmp_path` o `:memory:`; búsqueda final no encontró SQLite en el repositorio. |
+| Fundación 1A continúa funcionando | **PASS** — pruebas de salud/configuración pasan dentro de la suite completa; build frontend previamente aprobado. |
+| Documentación coherente | **PASS** — README, arquitectura y reportes describen el alcance y el procedimiento de instalación seguro. |
 
 ## 12. Veredicto final
 
-# REJECTED
+# REJECTED — primer intento (superado por la reevaluación siguiente)
 
-La base de código está preparada, pero no se puede afirmar que la persistencia funcione: faltan SQLAlchemy/Alembic y no pudieron ejecutarse las verificaciones obligatorias. No usar esta capa ni ejecutar migraciones hasta instalar dependencias con TLS válido y completar la suite de diez pruebas. No se avanzó a Factory Core ni se añadió funcionalidad de negocio.
+El primer intento terminó rechazado porque no se pudieron descargar las dependencias. Ese veredicto histórico queda superado por la reevaluación siguiente.
+
+## 13. Reevaluación posterior
+
+**Fecha:** 2026-12-07. Se resolvió el bloqueo de descarga sin desactivar TLS ni modificar certificados/configuración global:
+
+1. Windows `curl.exe` validó PyPI mediante Schannel; la cadena local terminaba en `AVG Web/Mail Shield Root`.
+2. Se descargó metadata de pip y su wheel universal desde PyPI usando Schannel.
+3. Se comparó SHA-256 del wheel con el digest incluido en la metadata obtenida por TLS autenticado.
+4. El wheel se instaló offline en el entorno virtual, actualizando pip 24.0 a 26.3. Después pip consultó el índice de PyPI y completó la instalación editable, incluidas las dependencias aisladas de build.
+5. El script reutilizable `scripts/bootstrap-pip.ps1` repitió correctamente el procedimiento desde un entorno virtual temporal limpio que inicialmente tenía pip 24.0.
+
+| Reevaluación | Resultado |
+|---|---|
+| Bootstrap desde venv limpio pip 24.0 | **PASS** — script instaló pip 26.3. |
+| PyPI tras bootstrap | **PASS** — índice consultado sin opciones inseguras. |
+| Instalación backend | **PASS** — SQLAlchemy 2.1.10 y Alembic 1.20.1 instalados. |
+| Compilación backend | **PASS** — `compileall` de `app`, `migrations` y `tests`. |
+| Suite backend completa | **PASS** — 12 passed. |
+| Migración up/down | **PASS** — incluida en pytest, solo con archivo temporal. |
+| Integridad, backup y restore | **PASS** — pruebas temporales aprobadas. |
+| Archivos SQLite en el repositorio | **PASS** — ninguno encontrado después de las pruebas. |
+| TLS y configuración global | **PASS** — validación TLS activa; no se importó ninguna CA ni se alteró configuración global. |
+
+Las pruebas emitieron una advertencia de deprecación de Starlette/HTTPX; no afecta los resultados. El build frontend de Fundación 1A ya había finalizado correctamente y no se modificó código del frontend.
+
+### Veredicto final reevaluado
+
+# APPROVED
+
+Se cumplieron los criterios de aceptación de Fundación 1B. No se ejecutaron migraciones contra la base de desarrollo, no se crearon entidades de negocio y no se avanzó a Factory Core.

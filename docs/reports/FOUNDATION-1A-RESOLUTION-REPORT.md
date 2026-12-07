@@ -10,18 +10,20 @@ El informe original quedó en `REJECTED` porque `pip` no pudo validar la cadena 
 
 ## 2. Causa y resolución
 
-La aplicación y sus dependencias declaradas no eran la causa del rechazo. El bloqueo estaba en la confianza de certificados que usaba `pip` al conectarse a PyPI. La instalación se reintentó desde `backend/` usando el almacén de certificados del sistema:
+La evidencia localizó el fallo en la validación TLS de `pip` al descargar dependencias de PyPI, no en el código de la aplicación. Una inspección TLS posterior mostró que Windows validaba el tráfico con `AVG Web/Mail Shield Root`; `curl.exe` de Windows podía consultar PyPI, mientras `pip 24.0` no aceptaba esa cadena.
+
+En la reevaluación de Fundación 1A, la instalación desde `backend/` con el almacén de certificados del sistema terminó correctamente:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]" --disable-pip-version-check --use-feature=truststore
 ```
 
-La instalación finalizó correctamente. No se desactivó TLS, no se usó `--trusted-host` y no se modificó la configuración global de `pip`.
+No se desactivó TLS, no se usó `--trusted-host` y no se modificó la configuración global de `pip`. Como `truststore` no resolvió de forma consistente el problema en el intento posterior de Fundación 1B, se probó otro método: descargar el wheel oficial de pip por el TLS validado por Windows, comprobar su SHA-256 contra metadata autenticada de PyPI e instalarlo localmente sin índice. Tras actualizar pip 24.0 a 26.3, pip pudo consultar el índice de PyPI usando el almacén de confianza de Windows.
 
 ## 3. Cambios realizados
 
 - Se instaló el proyecto en modo editable y sus dependencias de ejecución y desarrollo en `backend/.venv` (directorio local ignorado por Git).
-- Se añadió en el [README](../../README.md) un procedimiento opcional para Windows cuando `pip` falla con `CERTIFICATE_VERIFY_FAILED`; se indica explícitamente mantener la validación TLS.
+- Se añadió [`scripts/bootstrap-pip.ps1`](../../scripts/bootstrap-pip.ps1) para repetir el bootstrap verificado en futuros entornos Windows, además de una [guía reutilizable](../PYTHON-DEPENDENCY-INSTALLATION.md).
 - No fue necesario modificar la implementación de la API ni del frontend: las pruebas existentes y la petición HTTP real verificaron el comportamiento esperado.
 
 ## 4. Validación posterior
@@ -38,4 +40,4 @@ Pytest muestra una advertencia de deprecación de Starlette sobre la integració
 
 ## 5. Reevaluación
 
-La causa que bloqueaba la aceptación original quedó resuelta en este entorno: se instalaron las dependencias, el backend arrancó, el endpoint respondió y las pruebas pasaron. El informe original conserva el veredicto `REJECTED` como registro histórico de la ejecución que no pudo completar las verificaciones; este documento registra la resolución posterior.
+La reevaluación de Fundación 1A instaló dependencias, inició el backend, verificó el endpoint y pasó las pruebas. El bootstrap actualizado también permitió que pip consultara PyPI sin relajar TLS. Para futuros proyectos Windows, el script conserva este procedimiento; si Windows no puede validar la CA, debe escalarse al administrador de red en lugar de omitir la verificación. El informe original conserva el resultado del primer intento como registro histórico.
