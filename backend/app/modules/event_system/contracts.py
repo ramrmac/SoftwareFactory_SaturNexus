@@ -18,6 +18,11 @@ SUPPORTED_EVENT_TYPES = frozenset(
         "project.updated",
         "project.archived",
         "project.restored",
+        "task.created",
+        "task.updated",
+        "task.status_changed",
+        "task.completed",
+        "task.cancelled",
     }
 )
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024

@@ -21,6 +21,7 @@ from app.infrastructure.persistence.engine import (  # noqa: E402
 from app.modules.event_system.models import EventRecord  # noqa: E402,F401
 from app.modules.factory_identity.models import FactoryIdentityRecord  # noqa: E402,F401
 from app.modules.project_manager.models import ProjectRecord  # noqa: E402,F401
+from app.modules.task_manager.models import TaskRecord  # noqa: E402,F401
 
 config = context.config
 if config.config_file_name is not None:

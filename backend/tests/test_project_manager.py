@@ -285,6 +285,8 @@ def test_project_migration_upgrade_and_downgrade_use_temp_database(
     path = tmp_path / "project-migration.sqlite3"
     database = _migrated_database(path, monkeypatch)
     database.close()
+    config = Config(str(ALEMBIC_INI))
+    command.downgrade(config, "0003_project_registry")
     with closing(sqlite3.connect(path)) as connection:
         tables = {
             row[0]
@@ -295,7 +297,6 @@ def test_project_migration_upgrade_and_downgrade_use_temp_database(
             "0003_project_registry",
         )
 
-    config = Config(str(ALEMBIC_INI))
     command.downgrade(config, "0002_factory_identity_events")
     with closing(sqlite3.connect(path)) as connection:
         tables = {
