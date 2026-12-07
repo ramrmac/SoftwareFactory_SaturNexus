@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes.events import router as events_router
+from app.api.routes.executions import router as executions_router
 from app.api.routes.factory import router as factory_router
 from app.api.routes.health import router as health_router
 from app.api.routes.local_ai import router as local_ai_router
@@ -44,3 +45,4 @@ app.include_router(factory_router, prefix=f"{settings.api_v1_prefix}/factory", t
 app.include_router(events_router, prefix=f"{settings.api_v1_prefix}/events", tags=["events"])
 app.include_router(projects_router, prefix=f"{settings.api_v1_prefix}/projects", tags=["projects"])
 app.include_router(tasks_router, prefix=settings.api_v1_prefix, tags=["tasks"])
+app.include_router(executions_router, prefix=settings.api_v1_prefix, tags=["executions"])

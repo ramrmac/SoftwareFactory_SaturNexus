@@ -23,6 +23,13 @@ SUPPORTED_EVENT_TYPES = frozenset(
         "task.status_changed",
         "task.completed",
         "task.cancelled",
+        "execution.authorized",
+        "execution.started",
+        "execution.succeeded",
+        "execution.failed",
+        "execution.reviewed",
+        "execution.accepted",
+        "execution.rejected",
     }
 )
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024

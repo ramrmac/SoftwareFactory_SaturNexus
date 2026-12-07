@@ -67,5 +67,12 @@ Tipos admitidos por esta fase:
 - task.status_changed
 - task.completed
 - task.cancelled
+- execution.authorized
+- execution.started
+- execution.succeeded
+- execution.failed
+- execution.reviewed
+- execution.accepted
+- execution.rejected
 
 Nombres como task.configuration-updated y task.v2.status_changed cumplen la gramatica, pero no estan registrados y por ello no se aceptan como eventos en esta fase. La ampliacion no altera correlation_id, causation_id, schema_version, validacion ni limites de payload, persistencia append-only o consultas. No crea Event V2.

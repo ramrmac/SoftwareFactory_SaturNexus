@@ -113,7 +113,11 @@ class TaskManager:
 
     def get_task(self, database: Database, global_task_id: UUID) -> TaskResponse:
         with database.session() as session:
-            return TaskResponse.model_validate(self._get_required(session, global_task_id))
+            return self.get_task_in_session(session, global_task_id)
+
+    def get_task_in_session(self, session: Session, global_task_id: UUID) -> TaskResponse:
+        """Read through Task Manager within a caller-owned transaction."""
+        return TaskResponse.model_validate(self._get_required(session, global_task_id))
 
     def list_project_tasks(
         self,
@@ -188,15 +192,35 @@ class TaskManager:
             raise TaskConflictError("Use complete_task with a result summary and requester confirmation")
         operation_correlation_id = correlation_id or uuid4()
         with database.session() as session:
-            record = self._get_required(session, global_task_id)
-            self._apply_transition(
+            return self.transition_task_in_session(
                 session,
-                record,
+                global_task_id,
                 new_status,
                 correlation_id=operation_correlation_id,
                 causation_id=causation_id,
             )
-            return TaskResponse.model_validate(record)
+
+    def transition_task_in_session(
+        self,
+        session: Session,
+        global_task_id: UUID,
+        new_status: TaskStatus,
+        *,
+        correlation_id: UUID | None = None,
+        causation_id: UUID | None = None,
+    ) -> TaskResponse:
+        """Apply a transition inside a caller-owned transaction for cross-module atomicity."""
+        if new_status is TaskStatus.COMPLETED:
+            raise TaskConflictError("Use complete_task with a result summary and requester confirmation")
+        record = self._get_required(session, global_task_id)
+        self._apply_transition(
+            session,
+            record,
+            new_status,
+            correlation_id=correlation_id or uuid4(),
+            causation_id=causation_id,
+        )
+        return TaskResponse.model_validate(record)
 
     def complete_task(
         self,
@@ -209,47 +233,63 @@ class TaskManager:
     ) -> TaskResponse:
         operation_correlation_id = correlation_id or uuid4()
         with database.session() as session:
-            record = self._get_required(session, global_task_id)
-            if record.status is not TaskStatus.IN_PROGRESS:
-                raise TaskConflictError("Only an in-progress task can be completed")
-            if not record.acceptance_criteria:
-                raise TaskValidationError("Task has no acceptance criteria to confirm")
-            if completion.acceptance_criteria_satisfied is not True:
-                raise TaskValidationError("Requester must explicitly confirm acceptance criteria")
+            return self.complete_task_in_session(
+                session,
+                global_task_id,
+                completion,
+                correlation_id=operation_correlation_id,
+                causation_id=causation_id,
+            )
 
-            now = datetime.now(UTC)
-            previous_status = record.status
-            record.status = TaskStatus.COMPLETED
-            record.completion_summary = completion.completion_summary
-            record.completion_declaration = CompletionDeclaration(
-                declared_by="requester",
-                acceptance_criteria_satisfied=True,
-                declared_at=now,
-            ).model_dump(mode="json")
-            record.completed_at = now
-            record.updated_at = now
-            session.flush()
-            payload = self._status_payload(record, previous_status)
-            self._emit(
-                session,
-                "task.status_changed",
-                record,
-                payload,
-                correlation_id=operation_correlation_id,
-                causation_id=causation_id,
-            )
-            self._emit(
-                session,
-                "task.completed",
-                record,
-                {
-                    **payload,
-                    "completion_declaration": "requester_declaration",
-                },
-                correlation_id=operation_correlation_id,
-                causation_id=causation_id,
-            )
-            return TaskResponse.model_validate(record)
+    def complete_task_in_session(
+        self,
+        session: Session,
+        global_task_id: UUID,
+        completion: TaskCompletion,
+        *,
+        correlation_id: UUID | None = None,
+        causation_id: UUID | None = None,
+    ) -> TaskResponse:
+        """Complete using Task Manager rules in a transaction owned by a caller."""
+        operation_correlation_id = correlation_id or uuid4()
+        record = self._get_required(session, global_task_id)
+        if record.status is not TaskStatus.IN_PROGRESS:
+            raise TaskConflictError("Only an in-progress task can be completed")
+        if not record.acceptance_criteria:
+            raise TaskValidationError("Task has no acceptance criteria to confirm")
+        if completion.acceptance_criteria_satisfied is not True:
+            raise TaskValidationError("Requester must explicitly confirm acceptance criteria")
+
+        now = datetime.now(UTC)
+        previous_status = record.status
+        record.status = TaskStatus.COMPLETED
+        record.completion_summary = completion.completion_summary
+        record.completion_declaration = CompletionDeclaration(
+            declared_by="requester",
+            acceptance_criteria_satisfied=True,
+            declared_at=now,
+        ).model_dump(mode="json")
+        record.completed_at = now
+        record.updated_at = now
+        session.flush()
+        payload = self._status_payload(record, previous_status)
+        self._emit(
+            session,
+            "task.status_changed",
+            record,
+            payload,
+            correlation_id=operation_correlation_id,
+            causation_id=causation_id,
+        )
+        self._emit(
+            session,
+            "task.completed",
+            record,
+            {**payload, "completion_declaration": "requester_declaration"},
+            correlation_id=operation_correlation_id,
+            causation_id=causation_id,
+        )
+        return TaskResponse.model_validate(record)
 
     def cancel_task(
         self,

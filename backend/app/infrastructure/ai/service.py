@@ -2,7 +2,10 @@
 
 from datetime import UTC, datetime
 import logging
+import os
 import threading
+import tempfile
+from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
@@ -14,13 +17,58 @@ from app.infrastructure.ai.contracts import (
     LocalAiModelList,
     ProbeStatus,
     ReadOnlyProbeResult,
+    TextTaskResult,
 )
 from app.infrastructure.ai.exceptions import LocalAiError, LocalAiErrorCode
 from app.infrastructure.ai.ollama import OllamaClient
-from app.infrastructure.ai.pi import PiCli, PiRunner, create_read_only_probe_prompt, extract_probe_summary
+from app.infrastructure.ai.pi import (
+    PiCli,
+    PiRunner,
+    create_read_only_probe_prompt,
+    create_text_task_prompt,
+    extract_probe_summary,
+    extract_text_task_result,
+)
 
 logger = logging.getLogger(__name__)
 _PROBE_LOCK = threading.Lock()
+
+
+def _acquire_machine_inference_lock(temp_directory: Path | None):
+    """Acquire an OS lock so multiple backend processes cannot infer concurrently."""
+    root = temp_directory or Path(tempfile.gettempdir())
+    lock_file = (root / "saturn-nexus-local-ai-inference.lock").open("a+b")
+    try:
+        lock_file.seek(0, os.SEEK_END)
+        if lock_file.tell() == 0:
+            lock_file.write(b"\0")
+            lock_file.flush()
+        lock_file.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lock_file
+    except OSError:
+        lock_file.close()
+        return None
+
+
+def _release_machine_inference_lock(lock_file) -> None:
+    lock_file.seek(0)
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    lock_file.close()
 
 
 class LocalAiIntegrationService:
@@ -117,6 +165,15 @@ class LocalAiIntegrationService:
             self._log_result(result)
             return result
 
+        machine_lock = _acquire_machine_inference_lock(self._config.temp_directory)
+        if machine_lock is None:
+            _PROBE_LOCK.release()
+            result = self._failure_result(
+                run_id, started_at, started_clock, LocalAiErrorCode.EXECUTION_BUSY
+            )
+            self._log_result(result)
+            return result
+
         try:
             health = self.check_health()
             if health.status is not ComponentStatus.AVAILABLE:
@@ -156,7 +213,86 @@ class LocalAiIntegrationService:
             self._log_result(result)
             return result
         finally:
+            _release_machine_inference_lock(machine_lock)
             _PROBE_LOCK.release()
+
+    def run_text_task(self, input_text: str) -> TextTaskResult:
+        """Execute one bounded user text transformation; no tools or cloud are available."""
+        run_id = uuid4()
+        started_at = datetime.now(UTC)
+        started_clock = monotonic()
+        try:
+            prompt = create_text_task_prompt(input_text)
+        except (ValueError, UnicodeEncodeError):
+            return self._text_failure(run_id, started_at, started_clock, LocalAiErrorCode.INVALID_RESPONSE)
+        if not _PROBE_LOCK.acquire(blocking=False):
+            return self._text_failure(run_id, started_at, started_clock, LocalAiErrorCode.EXECUTION_BUSY)
+        machine_lock = _acquire_machine_inference_lock(self._config.temp_directory)
+        if machine_lock is None:
+            _PROBE_LOCK.release()
+            return self._text_failure(run_id, started_at, started_clock, LocalAiErrorCode.EXECUTION_BUSY)
+        try:
+            health = self.check_health()
+            if health.status is not ComponentStatus.AVAILABLE:
+                return self._text_failure(
+                    run_id, started_at, started_clock,
+                    health.error_code or LocalAiErrorCode.OLLAMA_UNAVAILABLE,
+                )
+            runtime = self._pi.resolve(self._config.pi_command)
+            execution = self._pi.run_text_task(runtime, self._config, prompt)
+            if execution.timed_out:
+                raise LocalAiError(LocalAiErrorCode.TIMEOUT, "PI text task timed out")
+            if execution.output_limit_exceeded:
+                raise LocalAiError(LocalAiErrorCode.OUTPUT_LIMIT_EXCEEDED, "PI output exceeded limit")
+            if execution.returncode != 0:
+                raise LocalAiError(LocalAiErrorCode.PI_EXECUTION_ERROR, "PI text task failed")
+            try:
+                result_text = extract_text_task_result(execution.stdout)
+            except ValueError as exc:
+                raise LocalAiError(LocalAiErrorCode.INVALID_RESPONSE, "PI returned an invalid text result") from exc
+            result = TextTaskResult(
+                run_id=run_id,
+                model_id=self._config.model_id,
+                started_at=started_at,
+                finished_at=datetime.now(UTC),
+                duration_ms=max(0, int((monotonic() - started_clock) * 1_000)),
+                status=ProbeStatus.SUCCEEDED,
+                result=result_text,
+            )
+            self._log_text_result(result)
+            return result
+        except LocalAiError as exc:
+            return self._text_failure(run_id, started_at, started_clock, exc.code)
+        finally:
+            _release_machine_inference_lock(machine_lock)
+            _PROBE_LOCK.release()
+
+    def _text_failure(self, run_id, started_at, started_clock, code) -> TextTaskResult:
+        result = TextTaskResult(
+            run_id=run_id,
+            model_id=self._config.model_id,
+            started_at=started_at,
+            finished_at=datetime.now(UTC),
+            duration_ms=max(0, int((monotonic() - started_clock) * 1_000)),
+            status=ProbeStatus.FAILED,
+            error_code=code,
+        )
+        self._log_text_result(result)
+        return result
+
+    @staticmethod
+    def _log_text_result(result: TextTaskResult) -> None:
+        logger.info(
+            "Local AI text task completed",
+            extra={
+                "local_ai_run_id": str(result.run_id),
+                "local_ai_provider": result.provider,
+                "local_ai_model": result.model_id,
+                "local_ai_status": result.status.value,
+                "local_ai_duration_ms": result.duration_ms,
+                "local_ai_error_code": result.error_code.value if result.error_code else None,
+            },
+        )
 
     def _success_result(
         self,

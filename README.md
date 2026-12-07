@@ -135,3 +135,9 @@ Foundation 1E adds project-scoped tasks with stable global_task_id UUIDs, priori
 ## Local AI Integration
 
 Foundation 1F adds read-only PI + local Ollama diagnostics and an internal summary probe with tools disabled. It does not execute project tasks. Diagnostics are available at GET /api/v1/local-ai/health and GET /api/v1/local-ai/models. See docs/architecture/LOCAL-AI-INTEGRATION.md and docs/contracts/LOCAL-AGENT-ADAPTER-V1.md for local-only SATURN_LOCAL_AI_* configuration and probe restrictions.
+
+## Foundation 1G: controlled local execution
+
+Foundation 1G adds one task-scoped `TEXT_ONLY` summarization flow through PI and local Ollama. A task must be READY, belong to an active project, contain bounded source text in its description, and have acceptance criteria. Execution requires a one-use explicit authorization, persists a result and SHA-256 evidence, then waits for an explicit review. Only a human ACCEPT declaration can call Task Manager completion. Execution routes accept loopback clients only; operator/reviewer labels are self-declared because authentication is not implemented. There is no arbitrary-prompt, file, repository, shell, tool, or cloud execution route.
+
+API routes: POST `/api/v1/tasks/{task_id}/authorize-execution`; POST `/api/v1/executions/{execution_id}/run` with `{"confirm_task_text":true}`; GET `/api/v1/executions/{execution_id}`; GET `/api/v1/tasks/{task_id}/executions`; POST `/api/v1/executions/{execution_id}/review`. Migration `0005_execution_evidence` adds execution, evidence and review tables. See [execution architecture](docs/architecture/EXECUTION-ARCHITECTURE.md), [Execution V1](docs/contracts/EXECUTION-V1.md), and [Foundation 1G report](docs/reports/FOUNDATION-1G-IMPLEMENTATION-REPORT.md).

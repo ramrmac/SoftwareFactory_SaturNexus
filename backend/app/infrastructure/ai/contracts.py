@@ -21,6 +21,23 @@ class ProbeStatus(StrEnum):
     FAILED = "failed"
 
 
+class TextTaskResult(BaseModel):
+    """Bounded result of a user-provided text-only request executed by PI."""
+
+    model_config = ConfigDict(frozen=True)
+
+    run_id: UUID
+    provider: Literal["ollama"] = "ollama"
+    agent_environment: Literal["pi"] = "pi"
+    model_id: str
+    started_at: datetime
+    finished_at: datetime
+    duration_ms: int = Field(ge=0)
+    status: ProbeStatus
+    result: str | None = Field(default=None, max_length=16_000)
+    error_code: LocalAiErrorCode | None = None
+
+
 class LocalAiModel(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -64,8 +81,9 @@ class LocalAiCapabilities(BaseModel):
         "get_capabilities",
         "list_available_models",
         "run_read_only_probe",
+        "run_text_task",
     )
-    probe_types: tuple[str, ...] = ("read_only_summary",)
+    probe_types: tuple[str, ...] = ("read_only_summary", "text_only_summary")
     tool_execution_enabled: bool = False
     cloud_fallback_enabled: bool = False
     project_file_access_enabled: bool = False
@@ -97,3 +115,5 @@ class LocalAgentAdapter(Protocol):
     def list_available_models(self) -> LocalAiModelList: ...
 
     def run_read_only_probe(self) -> ReadOnlyProbeResult: ...
+
+    def run_text_task(self, input_text: str) -> TextTaskResult: ...
