@@ -1,0 +1,36 @@
+"""FastAPI application entry point."""
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.routes.health import router as health_router
+from app.core.config import get_settings
+
+settings = get_settings()
+is_development = settings.environment.lower() == "development"
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    docs_url="/docs" if is_development else None,
+    redoc_url="/redoc" if is_development else None,
+    openapi_url="/openapi.json" if is_development else None,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=False,
+    allow_methods=["GET"],
+    allow_headers=["Accept", "Content-Type"],
+)
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, _exc: Exception) -> JSONResponse:
+    """Return a stable generic response without leaking internal exception details."""
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+app.include_router(health_router, prefix=settings.api_v1_prefix)

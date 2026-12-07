@@ -1,0 +1,41 @@
+"""Environment-backed application settings."""
+
+from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, version
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _app_version() -> str:
+    try:
+        return version("saturn-nexus-backend")
+    except PackageNotFoundError:
+        return "0.1.0"
+
+
+class Settings(BaseSettings):
+    """Settings read from SATURN_* environment variables and an optional .env."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="SATURN_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "Saturn Nexus API"
+    app_version: str = _app_version()
+    environment: str = "development"
+    api_v1_prefix: str = "/api/v1"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Parse configured comma-separated browser origins."""
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached settings for the current process."""
+    return Settings()
