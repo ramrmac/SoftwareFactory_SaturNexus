@@ -4,7 +4,7 @@
 
 V1 supports only `TEXT_ONLY` summarization. User source text is stored in the task's `description` and must be 1–8,192 UTF-8 bytes. The execution endpoint takes only `{"confirm_task_text": true}`; it does not accept arbitrary prompt text. An authorization records the source description's SHA-256. Execution rejects a changed description before starting PI.
 
-The PI adapter wraps source text as untrusted material in a fixed prompt. It has no tools, file or repository context, shell, MCP, extension, skills, cloud model, or external provider. Model output must be non-empty, plain text, marked with the expected terminal token, and within configured output bounds.
+The PI adapter wraps task text as untrusted material in a fixed prompt. It has no direct filesystem or repository access, tools, shell, MCP, extension, skills, cloud model, or external provider. A request may optionally name a `workspace_context_id`; this must be an immutable context created from explicitly selected files in a validated, enabled Workspace Manager and linked to the same active execution and task. The bounded file text is added as untrusted data, not as direct PI file access. Model output must be non-empty, plain text, marked with the expected terminal token, and within configured output bounds.
 
 ## Authorization request and response
 
@@ -20,7 +20,7 @@ The task must be `READY`, belong to an active registered project, contain accept
 
 ## Run, inspect, and review
 
-- `POST /api/v1/executions/{execution_id}/run` with `{"confirm_task_text": true}` consumes authorization and performs one local inference.
+- `POST /api/v1/executions/{execution_id}/run` with `{"confirm_task_text": true}` consumes authorization and performs one local inference. Optional context use is explicit: `{"confirm_task_text":true,"workspace_context_id":"<context UUID>"}`.
 - `GET /api/v1/executions/{execution_id}` returns state, result, evidence and optional review.
 - `GET /api/v1/tasks/{task_id}/executions?limit=50&offset=0` lists bounded history.
 - `POST /api/v1/executions/{execution_id}/review` records a decision.
@@ -56,7 +56,7 @@ Maximum consumed attempts per task is two. A fresh authorization is required for
 
 ## Evidence V1
 
-One evidence record is stored per execution with execution/task UUIDs, operation, provider/model, start/finish times, duration, execution status, result SHA-256, `execution-v1`, and structural validation checks. The normalized result text is stored with the execution record. No prompt is written to logs or event payloads. The task description itself remains task data and can be read through the existing local Task API.
+One evidence record is stored per execution with execution/task UUIDs, operation, provider/model, start/finish times, duration, execution status, result SHA-256, `execution-v1`, and structural validation checks. When workspace context is used, evidence also records its ID and manifest SHA-256. The context manifest identifies every selected relative path and source-file SHA-256. The normalized result text is stored with the execution record. Prompts and file contents are not written to logs or event payloads; selected file content is stored in the workspace context snapshot. The task description itself remains task data and can be read through the existing local Task API.
 
 The evidence validator recomputes SHA-256 and checks bounded non-empty output, relationship IDs, local provider/model consistency, contract version, and state/review consistency. It says nothing about semantic correctness or whether the human reviewer is authorized.
 
@@ -72,7 +72,7 @@ Foundation 1G registers these event types without changing the V1 envelope:
 - `execution.accepted`
 - `execution.rejected`
 
-Events carry execution/task/evidence/review IDs, safe status metadata and result hash, never source text or result content. Correlation IDs span the use case; causation IDs refer to previously persisted events. Critical task and execution events commit with their corresponding database state.
+Foundation 1H additionally registers `workspace.registered`, `workspace.updated`, `workspace.validated`, `workspace.enabled`, `workspace.disabled`, `workspace.inventory_scanned`, and `workspace.context_created`. The context-created event records the context ID/hash and selected relative paths/file hashes, never file contents. Execution events carry execution/task/evidence/review IDs, safe status metadata and result hash, never task source text or result content. Correlation IDs span the use case; causation IDs refer to previously persisted events. Critical task, execution, workspace and context events commit with their corresponding database state.
 
 ## Controlled verification procedure
 
@@ -80,9 +80,10 @@ Events carry execution/task/evidence/review IDs, safe status metadata and result
 2. Apply `alembic -c alembic.ini upgrade head` to the explicitly configured development database, or use a temporary SQLite database for verification.
 3. Create a project and a task whose description is the user-provided source text and whose acceptance criteria are explicit.
 4. Move the task to `READY` through Task Manager.
-5. POST an explicit `TEXT_ONLY` authorization and retain its returned execution UUID.
-6. POST `{"confirm_task_text": true}` to that execution's `/run` route.
-7. Inspect the execution. It must be `AWAITING_REVIEW`, include the result and evidence hash, and leave the task `IN_PROGRESS`.
-8. Submit an explicit `ACCEPT` or `REJECT` review. Only acceptance with declared criteria satisfaction completes the task.
+5. Explicitly authorize one execution for the READY task.
+6. Optionally register, validate, and enable a workspace, inventory it, and select files to create a context linked to that authorization. Retain its context UUID and manifest hash.
+7. POST `{"confirm_task_text": true}` to `/run`, optionally including the linked `workspace_context_id`.
+8. Inspect the execution. It must be `AWAITING_REVIEW`, include the result and evidence hash, and leave the task `IN_PROGRESS`.
+9. Submit an explicit `ACCEPT` or `REJECT` review. Only acceptance with declared criteria satisfaction completes the task.
 
 Automated tests use temporary SQLite and doubles. The separate real integration evidence in `docs/reports/FOUNDATION-1G-IMPLEMENTATION-REPORT.md` used a temporary database, PI profile and work directory.

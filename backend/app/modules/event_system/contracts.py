@@ -30,6 +30,13 @@ SUPPORTED_EVENT_TYPES = frozenset(
         "execution.reviewed",
         "execution.accepted",
         "execution.rejected",
+        "workspace.registered",
+        "workspace.updated",
+        "workspace.validated",
+        "workspace.enabled",
+        "workspace.disabled",
+        "workspace.inventory_scanned",
+        "workspace.context_created",
     }
 )
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024

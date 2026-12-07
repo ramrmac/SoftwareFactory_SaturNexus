@@ -27,6 +27,10 @@ from app.modules.execution_manager.models import (  # noqa: E402,F401
 from app.modules.factory_identity.models import FactoryIdentityRecord  # noqa: E402,F401
 from app.modules.project_manager.models import ProjectRecord  # noqa: E402,F401
 from app.modules.task_manager.models import TaskRecord  # noqa: E402,F401
+from app.modules.workspace_manager.models import (  # noqa: E402,F401
+    WorkspaceContextRecord,
+    WorkspaceRecord,
+)
 
 config = context.config
 if config.config_file_name is not None:

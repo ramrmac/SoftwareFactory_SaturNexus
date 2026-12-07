@@ -36,7 +36,9 @@ PI's existing user configuration selected provider `ollama` and model `qwen3.5:4
 6. PI receives a fixed read-only summary prompt. It runs with tools, extensions, MCP, skills, prompt templates, themes, project context, approval, and sessions disabled, in offline startup mode. The process environment excludes provider credentials and proxy variables.
 7. The adapter validates a one-line summary and required marker, returns a typed result, logs only run ID/provider/model/status/duration/error category, and deletes the temporary directory.
 
-There is no direct path from PI to SQLite, no Ollama filesystem access, no model-provided command execution, and no model access to Saturn Nexus project directories. Only one probe may run in the application process at a time. The local API exposes GET diagnostics only; it has no HTTP endpoint for arbitrary prompts or probe execution.
+There is no direct path from PI to SQLite, no Ollama filesystem access, and no model-provided command execution. Foundation 1H can pass file text to PI only after a user explicitly registers, validates, enables, and selects those files for a READY task. The Workspace Manager performs the read; PI still has no direct filesystem, repository, tool, MCP, or shell access. Only the fixed task summarization prompt accepts that bounded context as untrusted data.
+
+The `/api/v1/local-ai/*` routes remain diagnostics only. Fixed task execution and optional workspace-context use are handled by the separately authorized Execution API; there is no arbitrary-prompt endpoint or cloud fallback.
 
 ## Configuration
 
@@ -60,9 +62,9 @@ The PI/Ollama compatible endpoint setup follows PI's [model configuration docume
 
 - `GET /api/v1/local-ai/health` reports Ollama, PI, and selected-model availability.
 - `GET /api/v1/local-ai/models` reports model IDs, sizes, and selected status from local Ollama.
-- There is no API operation that executes a prompt.
+- There is no arbitrary-prompt API operation. The authorized Execution API accepts only existing task text, with an optional context ID created from explicitly selected workspace files.
 
-An internal `ReadOnlyProbeResult` includes provider, model, run UUID, UTC timestamps, duration, status, summary, and safe error code. Result metadata is returned by the service and logged without prompt, model reasoning, credentials, or internal paths. No SQLite table, migration, Event V1 type, or persistent history was added in this phase.
+An internal `ReadOnlyProbeResult` includes provider, model, run UUID, UTC timestamps, duration, status, summary, and safe error code. Result metadata is returned by the service and logged without prompt, model reasoning, credentials, or internal paths. Foundation 1H stores the user-selected context snapshot (including selected file text) and its verifiable manifest in workspace tables; prompts and model reasoning are not persisted.
 
 ## Real probe and resource use
 
@@ -79,8 +81,8 @@ No other inference was running. No model was downloaded, installed, updated, or 
 
 ## Limits
 
-- PI currently runs as a local, no-tools summarizer only. There is no Agent Manager, task execution, repository editing, project file access, memory, or automatic completion.
+- PI runs as a local, no-tools summarizer only. It has no direct project file access, repository editing, memory, or automatic completion. Bounded selected text can be supplied by Saturn Nexus under the separate Foundation 1H read authorization.
 - PI's model reasoning is not returned or stored. Probe response validation accepts only one summary line plus the fixed marker and rejects common explicit reasoning tags.
 - Probe run results are not persisted in SQLite; only safe result metadata is logged.
 - Windows WMI was unavailable to this process, so the OS marketing label remains based on registry data.
-- The API is local diagnostic surface only and has no authentication in this phase.
+- The APIs are intended for loopback use and have no multi-user authentication. Workspace and execution routes enforce loopback clients; start Uvicorn explicitly on `127.0.0.1`.

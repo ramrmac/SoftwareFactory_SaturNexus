@@ -24,10 +24,10 @@
 | Campo | Regla |
 |---|---|
 | `event_id` | UUID generado por el sistema al persistir; único e inmutable. |
-| `event_type` | Identificador minúsculo con segmentos separados por punto; en V1 solo los cuatro tipos de fábrica documentados. |
+| `event_type` | Identificador minúsculo con segmentos separados por punto; solo los tipos admitidos por la fase actual. |
 | `occurred_at` | Instante de ocurrencia con zona horaria; normalizado a UTC. |
 | `recorded_at` | Instante UTC asignado por el Event System durante persistencia. |
-| `source_module` | Nombre minúsculo `snake_case`, máximo 64 caracteres. En V1 productores previstos: `factory_identity`, `factory_configuration`, `event_system`. |
+| `source_module` | Nombre minúsculo `snake_case`, máximo 64 caracteres; identifica el módulo productor. |
 | `correlation_id` | UUID para agrupar sucesos relacionados; se genera para una nueva cadena si el productor no entrega uno. |
 | `causation_id` | UUID opcional que debe identificar un evento previamente persistido; el repositorio valida su existencia antes de insertar. |
 | `schema_version` | Entero positivo; V1 inicia en `1`. Cambios incompatibles requieren nueva versión. |
@@ -74,5 +74,12 @@ Tipos admitidos por esta fase:
 - execution.reviewed
 - execution.accepted
 - execution.rejected
+- workspace.registered
+- workspace.updated
+- workspace.validated
+- workspace.enabled
+- workspace.disabled
+- workspace.inventory_scanned
+- workspace.context_created
 
-Nombres como task.configuration-updated y task.v2.status_changed cumplen la gramatica, pero no estan registrados y por ello no se aceptan como eventos en esta fase. La ampliacion no altera correlation_id, causation_id, schema_version, validacion ni limites de payload, persistencia append-only o consultas. No crea Event V2.
+`workspace.context_created` conserva en el payload el identificador de contexto, sus hashes, tamaño y rutas relativas seleccionadas; no contiene texto de archivo. Nombres como task.configuration-updated y task.v2.status_changed cumplen la gramatica, pero no estan registrados y por ello no se aceptan como eventos en esta fase. La ampliacion no altera correlation_id, causation_id, schema_version, validacion ni limites de payload, persistencia append-only o consultas. No crea Event V2.

@@ -18,9 +18,10 @@ Foundation 1G provides one synchronous `TEXT_ONLY` summarization path. It does n
 ```text
 Task PENDING -> READY
   -> explicit authorization (task id + TEXT_ONLY + requester confirmation)
+  -> optional Workspace Manager read of explicitly selected files for the READY task
   -> execution consumes that authorization once
   -> Task Manager moves task to IN_PROGRESS
-  -> PI runs fixed summarization over the task description
+  -> PI runs fixed summarization over task text and optional selected context
   -> result + SHA-256 evidence + execution.succeeded commit together
   -> AWAITING_REVIEW
   -> explicit local human decision
@@ -48,8 +49,8 @@ The result, evidence, and success event share one transaction. Human review, Tas
 
 - The adapter remains loopback-only, selects an installed model by exact local ID, and has no cloud fallback or external credentials.
 - PI runs with tools, extensions, MCP, skills, prompt templates, themes, session reuse, and context discovery disabled and offline mode enabled.
-- PI receives a fixed summarization instruction and only the task description as untrusted text. No command, path, repository, or tool is supplied.
-- Input is bounded at 8,192 UTF-8 bytes. Adapter output is bounded by the existing subprocess output cap (default 8 KiB); execution storage allows at most 16,000 UTF-8 bytes.
+- PI receives a fixed summarization instruction and the task description, plus optional bounded, explicitly selected workspace text, as untrusted input. No command, path, repository, or tool is supplied to PI.
+- Task input is bounded at 8,192 UTF-8 bytes and workspace context at 16,384 bytes including file labels/separators. Adapter output is bounded by the existing subprocess output cap (default 8 KiB); execution storage allows at most 16,000 UTF-8 bytes.
 - Inference is serialized by a thread lock and an OS file lock. The small lock file lives in the configured temporary directory or OS temp directory and is retained so independent processes lock the same file.
 - The execution API rejects non-loopback clients. It has no arbitrary-prompt route.
 
@@ -57,6 +58,6 @@ This is an application-level tool restriction, not a Windows sandbox or restrict
 
 ## Persistence and migration
 
-Alembic revision `0005_execution_evidence` adds `executions`, `execution_evidence`, and `execution_reviews`, with foreign keys to the canonical task UUID and uniqueness constraints for evidence/review per execution. Revisions 0001–0004 are unchanged. Downgrading below 0005 destroys execution history, results, evidence, and reviews.
+Alembic revision `0005_execution_evidence` adds `executions`, `execution_evidence`, and `execution_reviews`, with foreign keys to the canonical task UUID and uniqueness constraints for evidence/review per execution. Revision `0006_workspace_context` adds workspace/context snapshots and optional workspace evidence links. Revisions 0001–0005 remain unchanged by Foundation 1H. Downgrading below 0005 destroys execution history, results, evidence, and reviews; downgrading below 0006 also removes workspace/context snapshots and links.
 
-No filesystem artifacts, project files, or repositories are read or written. No execution table is accessible to PI. No frontend changes are required for this phase.
+The Workspace Manager performs explicit read-only access to user-selected files; no files or repositories are written. Selected text is intentionally persisted in the local context snapshot for integrity verification and history. No execution or workspace table is accessible to PI. Workspace UI changes are documented in [Workspace Manager](WORKSPACE-MANAGER.md).

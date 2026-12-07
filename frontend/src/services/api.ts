@@ -6,14 +6,212 @@ export type HealthResponse = {
   version: string
 }
 
-export async function getHealth(): Promise<HealthResponse> {
-  const response = await fetch(`${apiBaseUrl}/api/v1/health`, {
-    headers: { Accept: 'application/json' },
+export type Project = {
+  global_project_id: string
+  name: string
+  status: 'ACTIVE' | 'ARCHIVED'
+}
+
+export type ProjectPage = {
+  items: Project[]
+  total: number
+}
+
+export type Task = {
+  global_task_id: string
+  global_project_id: string
+  title: string
+  status: string
+}
+
+export type TaskPage = {
+  items: Task[]
+  total: number
+}
+
+export type Workspace = {
+  global_workspace_id: string
+  global_project_id: string
+  declared_path: string
+  validation_status: 'UNVALIDATED' | 'VALID' | 'INVALID'
+  enabled: boolean
+  max_depth: number
+  max_inventory_files: number
+  max_file_bytes: number
+  max_context_bytes: number
+}
+
+export type WorkspacePage = {
+  items: Workspace[]
+  total: number
+}
+
+export type WorkspaceValidation = {
+  workspace: Workspace
+  valid: boolean
+  message: string
+}
+
+export type WorkspaceInventoryEntry = {
+  relative_path: string
+  size_bytes: number
+  modified_at: string | null
+}
+
+export type WorkspaceInventory = {
+  global_workspace_id: string
+  entries: WorkspaceInventoryEntry[]
+  excluded: { relative_path: string; reason: string }[]
+  truncated: boolean
+  limits: Record<string, number>
+  warnings: string[]
+}
+
+export type WorkspaceContext = {
+  global_context_id: string
+  global_workspace_id: string
+  global_project_id: string
+  global_task_id: string
+  global_execution_id: string | null
+  generated_at: string
+  context_sha256: string
+  total_bytes: number
+  files: {
+    relative_path: string
+    content: string
+    sha256: string
+    size_bytes: number
+    encoding: string
+    read_at: string
+  }[]
+  warnings: string[]
+}
+
+export type WorkspaceContextSummary = Omit<WorkspaceContext, 'files'> & {
+  files: {
+    relative_path: string
+    sha256: string
+    size_bytes: number
+    encoding: string
+    read_at: string
+  }[]
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    ...init,
+    headers: {
+      Accept: 'application/json',
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init?.headers,
+    },
   })
 
   if (!response.ok) {
-    throw new Error(`La API respondió con HTTP ${response.status}.`)
+    let detail = `La API respondió con HTTP ${response.status}.`
+    try {
+      const body = (await response.json()) as { detail?: unknown }
+      if (typeof body.detail === 'string') detail = body.detail
+      else if (Array.isArray(body.detail)) {
+        const messages = body.detail
+          .map((item) =>
+            item && typeof item === 'object' && 'msg' in item && typeof item.msg === 'string'
+              ? item.msg
+              : null,
+          )
+          .filter((message): message is string => message !== null)
+        if (messages.length > 0) detail = `Solicitud no válida: ${messages.join('; ')}`
+      }
+    } catch {
+      // The response may not contain JSON.
+    }
+    throw new Error(detail)
   }
 
-  return (await response.json()) as HealthResponse
+  return (await response.json()) as T
+}
+
+export async function getHealth(): Promise<HealthResponse> {
+  return requestJson<HealthResponse>('/api/v1/health')
+}
+
+export async function getProjects(): Promise<ProjectPage> {
+  return requestJson<ProjectPage>('/api/v1/projects?status=ACTIVE&limit=100')
+}
+
+export async function getProjectTasks(projectId: string): Promise<TaskPage> {
+  return requestJson<TaskPage>(`/api/v1/projects/${projectId}/tasks?limit=100`)
+}
+
+export async function getWorkspaces(projectId: string): Promise<WorkspacePage> {
+  return requestJson<WorkspacePage>(`/api/v1/projects/${projectId}/workspaces`)
+}
+
+export async function registerWorkspace(
+  projectId: string,
+  declaredPath: string,
+): Promise<Workspace> {
+  return requestJson<Workspace>(`/api/v1/projects/${projectId}/workspaces`, {
+    method: 'POST',
+    body: JSON.stringify({
+      global_project_id: projectId,
+      declared_path: declaredPath,
+      confirm_registration: true,
+    }),
+  })
+}
+
+export async function validateWorkspace(workspaceId: string): Promise<WorkspaceValidation> {
+  return requestJson<WorkspaceValidation>(`/api/v1/workspaces/${workspaceId}/validate`, {
+    method: 'POST',
+  })
+}
+
+export async function enableWorkspace(workspaceId: string): Promise<WorkspaceValidation> {
+  return requestJson<WorkspaceValidation>(`/api/v1/workspaces/${workspaceId}/enable`, {
+    method: 'POST',
+  })
+}
+
+export async function disableWorkspace(workspaceId: string): Promise<Workspace> {
+  return requestJson<Workspace>(`/api/v1/workspaces/${workspaceId}/disable`, {
+    method: 'POST',
+  })
+}
+
+export async function getWorkspaceInventory(workspaceId: string): Promise<WorkspaceInventory> {
+  return requestJson<WorkspaceInventory>(`/api/v1/workspaces/${workspaceId}/inventory`, {
+    method: 'POST',
+    body: JSON.stringify({ confirm_inventory: true }),
+  })
+}
+
+export async function createWorkspaceContext(
+  workspaceId: string,
+  taskId: string,
+  relativePaths: string[],
+  executionId: string | null,
+): Promise<WorkspaceContext> {
+  return requestJson<WorkspaceContext>(`/api/v1/workspaces/${workspaceId}/contexts`, {
+    method: 'POST',
+    body: JSON.stringify({
+      task_id: taskId,
+      relative_paths: relativePaths,
+      confirm_read: true,
+      ...(executionId ? { execution_id: executionId } : {}),
+    }),
+  })
+}
+
+export async function getWorkspaceContext(contextId: string): Promise<WorkspaceContext> {
+  return requestJson<WorkspaceContext>(`/api/v1/workspace-contexts/${contextId}`)
+}
+
+export async function getTaskWorkspaceContexts(taskId: string): Promise<{
+  items: WorkspaceContextSummary[]
+  total: number
+}> {
+  return requestJson<{ items: WorkspaceContextSummary[]; total: number }>(
+    `/api/v1/tasks/${taskId}/workspace-contexts`,
+  )
 }

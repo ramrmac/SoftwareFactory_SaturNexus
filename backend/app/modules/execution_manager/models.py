@@ -73,6 +73,12 @@ class EvidenceRecord(Base):
         UniqueConstraint("global_execution_id", name="uq_execution_evidence_execution"),
         CheckConstraint("length(result_sha256) = 64", name="ck_execution_evidence_sha_length"),
         CheckConstraint("validation_passed IN (0, 1)", name="ck_execution_evidence_validation"),
+        CheckConstraint(
+            "(workspace_context_id IS NULL AND workspace_context_sha256 IS NULL) OR "
+            "(workspace_context_id IS NOT NULL AND workspace_context_sha256 IS NOT NULL "
+            "AND length(workspace_context_sha256) = 64)",
+            name="ck_execution_evidence_workspace_context_pair",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -94,6 +100,12 @@ class EvidenceRecord(Base):
     contract_version: Mapped[str] = mapped_column(String(32), nullable=False)
     validation_passed: Mapped[bool] = mapped_column(nullable=False)
     validation_checks: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    workspace_context_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("workspace_contexts.global_context_id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    workspace_context_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     execution: Mapped[ExecutionRecord] = relationship(back_populates="evidence")
 

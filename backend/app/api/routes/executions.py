@@ -26,6 +26,11 @@ from app.modules.execution_manager.exceptions import (
 )
 from app.modules.execution_manager.service import ExecutionManager
 from app.modules.orchestrator.service import Orchestrator
+from app.modules.task_manager.exceptions import TaskManagerError, TaskNotFoundError
+from app.modules.workspace_manager.exceptions import (
+    WorkspaceConflictError,
+    WorkspaceNotFoundError,
+)
 
 router = APIRouter()
 _adapter = LocalAiIntegrationService(LocalAiConfig.from_settings(get_settings()))
@@ -42,15 +47,13 @@ def require_loopback_client(request: Request) -> None:
 
 
 def _handle_error(exc: Exception) -> None:
-    from app.modules.task_manager.exceptions import TaskNotFoundError, TaskManagerError
-
-    if isinstance(exc, (ExecutionNotFoundError, TaskNotFoundError)):
+    if isinstance(exc, (ExecutionNotFoundError, TaskNotFoundError, WorkspaceNotFoundError)):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     if isinstance(exc, ExecutionPolicyError):
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     if isinstance(exc, ExecutionValidationError):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if isinstance(exc, ExecutionConflictError):
+    if isinstance(exc, (ExecutionConflictError, WorkspaceConflictError)):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if isinstance(exc, IntegrityError):
         raise HTTPException(status_code=409, detail="Execution conflict") from exc

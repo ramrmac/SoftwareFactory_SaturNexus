@@ -45,6 +45,7 @@ class TextExecutionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     confirm_task_text: Literal[True]
+    workspace_context_id: UUID | None = None
 
 
 class HumanReviewRequest(BaseModel):
@@ -114,6 +115,8 @@ class EvidenceResponse(BaseModel):
     contract_version: Literal["execution-v1"]
     validation_passed: bool
     validation_checks: tuple[str, ...]
+    workspace_context_id: UUID | None = None
+    workspace_context_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class ReviewResponse(BaseModel):

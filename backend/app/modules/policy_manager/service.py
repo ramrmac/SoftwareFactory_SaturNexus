@@ -37,3 +37,20 @@ class PolicyManager:
         if project.status is not ProjectStatus.ACTIVE:
             raise ExecutionPolicyError("Tasks in archived projects cannot be authorized")
         return task
+
+    def authorize_workspace_read(
+        self,
+        database: Database,
+        task_id: UUID,
+        project_id: UUID,
+    ) -> TaskResponse:
+        """Authorize a bounded read only for a READY task in its active project."""
+        task = self._tasks.get_task(database, task_id)
+        if task.status is not TaskStatus.READY:
+            raise ExecutionPolicyError("Workspace context can only be created for READY tasks")
+        if task.global_project_id != project_id:
+            raise ExecutionPolicyError("Workspace and task must belong to the same project")
+        project = self._projects.get_project(database, project_id)
+        if project.status is not ProjectStatus.ACTIVE:
+            raise ExecutionPolicyError("Archived projects cannot read workspace files")
+        return task

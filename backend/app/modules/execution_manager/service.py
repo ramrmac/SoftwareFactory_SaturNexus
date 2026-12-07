@@ -39,6 +39,7 @@ from app.modules.execution_manager.repository import ExecutionRepository
 from app.modules.policy_manager.service import PolicyManager
 from app.modules.task_manager.contracts import TaskCompletion, TaskStatus
 from app.modules.task_manager.service import TaskManager
+from app.modules.workspace_manager.contracts import WorkspaceContextResponse
 
 AUTHORIZATION_LIFETIME = timedelta(minutes=10)
 MAX_TASK_EXECUTIONS = 2  # first attempt plus at most one explicitly reauthorized retry
@@ -150,6 +151,8 @@ class ExecutionManager:
         database: Database,
         execution_id: UUID,
         request: TextExecutionRequest,
+        *,
+        workspace_context: WorkspaceContextResponse | None = None,
     ) -> ExecutionResponse:
         now = datetime.now(UTC)
         operation_id: UUID
@@ -167,6 +170,18 @@ class ExecutionManager:
                 raise ExecutionPolicyError("The single retry limit has been reached")
             task_record = self._tasks.get_task_in_session(session, UUID(record.global_task_id))
             input_text = task_record.description or ""
+            if request.workspace_context_id is not None:
+                if (
+                    workspace_context is None
+                    or workspace_context.global_context_id != request.workspace_context_id
+                    or workspace_context.global_execution_id != execution_id
+                    or workspace_context.global_task_id != UUID(record.global_task_id)
+                ):
+                    raise ExecutionPolicyError(
+                        "Workspace context must be verified and linked to this execution and task"
+                    )
+            elif workspace_context is not None:
+                raise ExecutionPolicyError("Unexpected workspace context was supplied")
             if hashlib.sha256(input_text.encode("utf-8")).hexdigest() != record.authorized_input_sha256:
                 record.status = ExecutionStatus.FAILED.value
                 record.finished_at = now
@@ -224,7 +239,14 @@ class ExecutionManager:
             raise ExecutionConflictError("Task text changed after authorization; request a new authorization")
 
         try:
-            result = self._adapter.run_text_task(input_text)
+            if workspace_context is None:
+                result = self._adapter.run_text_task(input_text)
+            else:
+                context_text = "\n\n".join(
+                    f"FILE: {item.relative_path}\n{item.content}"
+                    for item in workspace_context.files
+                )
+                result = self._adapter.run_text_task_with_context(input_text, context_text)
             if not isinstance(result, TextTaskResult):
                 raise TypeError("adapter returned an invalid result contract")
         except Exception:
@@ -283,7 +305,14 @@ class ExecutionManager:
         result_text = result.result.strip()
         encoded = result_text.encode("utf-8")
         result_hash = hashlib.sha256(encoded).hexdigest()
-        checks = ("result_non_empty", "result_size_within_limit", "task_execution_link_valid", "sha256_matches")
+        checks = (
+            "result_non_empty",
+            "result_size_within_limit",
+            "task_execution_link_valid",
+            "sha256_matches",
+        )
+        if workspace_context is not None:
+            checks += ("workspace_context_link_valid", "workspace_context_sha256_verified")
 
         try:
             with database.session() as session:
@@ -308,6 +337,16 @@ class ExecutionManager:
                     contract_version="execution-v1",
                     validation_passed=True,
                     validation_checks=list(checks),
+                    workspace_context_id=(
+                        str(workspace_context.global_context_id)
+                        if workspace_context is not None
+                        else None
+                    ),
+                    workspace_context_sha256=(
+                        workspace_context.context_sha256
+                        if workspace_context is not None
+                        else None
+                    ),
                     created_at=finished,
                 )
                 self._repository.add_evidence(session, evidence)
@@ -324,6 +363,16 @@ class ExecutionManager:
                         "evidence_id": evidence.global_evidence_id,
                         "result_sha256": result_hash,
                         "validation_passed": True,
+                        "workspace_context_id": (
+                            str(workspace_context.global_context_id)
+                            if workspace_context is not None
+                            else None
+                        ),
+                        "workspace_context_sha256": (
+                            workspace_context.context_sha256
+                            if workspace_context is not None
+                            else None
+                        ),
                     },
                     causation_id=UUID(record.started_event_id),
                 )
@@ -450,6 +499,27 @@ class ExecutionManager:
                 self._validate_integrity(record, record.evidence)
             return self._response(record)
 
+    def verify_workspace_authorization(
+        self,
+        database: Database,
+        execution_id: UUID,
+        task_id: UUID,
+    ) -> ExecutionResponse:
+        """Verify an unconsumed execution authorization before reading workspace files."""
+        with database.session() as session:
+            record = self._require_execution(session, execution_id, eager=True)
+            if (
+                record.status != ExecutionStatus.AUTHORIZED.value
+                or record.authorization_consumed_at is not None
+                or record.expires_at <= datetime.now(UTC)
+            ):
+                raise ExecutionConflictError(
+                    "Workspace context requires an active, unconsumed execution authorization"
+                )
+            if record.global_task_id != str(task_id):
+                raise ExecutionPolicyError("Execution authorization belongs to a different task")
+            return self._response(record)
+
     def list_task_executions(
         self, database: Database, task_id: UUID, *, limit: int = 50, offset: int = 0
     ) -> ExecutionPage:
@@ -520,6 +590,8 @@ class ExecutionManager:
                 }
                 or not evidence.validation_passed
                 or evidence.contract_version != "execution-v1"
+                or ((evidence.workspace_context_id is None)
+                    != (evidence.workspace_context_sha256 is None))
                 or record.started_at is None
                 or record.finished_at is None
                 or review_inconsistent
@@ -545,6 +617,12 @@ class ExecutionManager:
             contract_version="execution-v1",
             validation_passed=evidence.validation_passed,
             validation_checks=tuple(evidence.validation_checks),
+            workspace_context_id=(
+                UUID(evidence.workspace_context_id)
+                if evidence.workspace_context_id is not None
+                else None
+            ),
+            workspace_context_sha256=evidence.workspace_context_sha256,
         )
 
     def _response(self, record: ExecutionRecord, *, evidence=None) -> ExecutionResponse:

@@ -12,12 +12,14 @@ El repositorio solo tiene `append`, `get` y `query`: no ofrece `update` ni `dele
 
 ## Eventos admitidos
 
-- `factory.identity.created`: identidad nueva, dentro de la transacción que la crea.
-- `factory.initialized`: segunda entrada de inicialización; comparte `correlation_id` y referencia el evento creado en `causation_id`.
-- `factory.identity.updated`: cambio explícito de nombre; no se genera si el nombre ya coincide.
-- `factory.configuration.changed`: tipo permitido para un futuro productor local de configuración; esta fase no incluye mutaciones de configuración ni genera este evento automáticamente.
+Además de los eventos de identidad de fábrica (`factory.identity.created`, `factory.initialized`, `factory.identity.updated` y `factory.configuration.changed`), los módulos locales admiten eventos de proyectos, tareas, ejecuciones y workspaces:
 
-No hay eventos de organizaciones, proyectos, tareas, agentes o ejecuciones. No existe broker ni publicación asíncrona.
+- Proyectos: `project.created`, `project.updated`, `project.archived`, `project.restored`.
+- Tareas: `task.created`, `task.updated`, `task.status_changed`, `task.completed`, `task.cancelled`.
+- Ejecuciones: `execution.authorized`, `execution.started`, `execution.succeeded`, `execution.failed`, `execution.reviewed`, `execution.accepted`, `execution.rejected`.
+- Workspaces: `workspace.registered`, `workspace.updated`, `workspace.validated`, `workspace.enabled`, `workspace.disabled`, `workspace.inventory_scanned`, `workspace.context_created`.
+
+Los productores agregan el evento a la misma sesión/transacción que el cambio de dominio relacionado. El evento de creación de contexto incluye sus hashes y rutas relativas, nunca el contenido leído. No existe broker ni publicación asíncrona.
 
 ## Consultas e índices
 

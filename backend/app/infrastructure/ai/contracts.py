@@ -82,11 +82,13 @@ class LocalAiCapabilities(BaseModel):
         "list_available_models",
         "run_read_only_probe",
         "run_text_task",
+        "run_text_task_with_context",
     )
     probe_types: tuple[str, ...] = ("read_only_summary", "text_only_summary")
     tool_execution_enabled: bool = False
     cloud_fallback_enabled: bool = False
     project_file_access_enabled: bool = False
+    workspace_context_enabled: bool = True
 
 
 class ReadOnlyProbeResult(BaseModel):
@@ -117,3 +119,7 @@ class LocalAgentAdapter(Protocol):
     def run_read_only_probe(self) -> ReadOnlyProbeResult: ...
 
     def run_text_task(self, input_text: str) -> TextTaskResult: ...
+
+    def run_text_task_with_context(
+        self, input_text: str, context_text: str
+    ) -> TextTaskResult: ...

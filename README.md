@@ -52,7 +52,7 @@ python -m venv .venv
 python -m pip install -e ".[dev]"
 alembic -c alembic.ini upgrade head
     python -m app.modules.factory_identity
-uvicorn app.main:app --reload
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 El bootstrap actualiza pip usando TLS de Windows y una verificación SHA-256 del wheel. Consulta la [guía de instalación Python y diagnóstico TLS](docs/PYTHON-DEPENDENCY-INSTALLATION.md). No uses `--trusted-host` ni desactives la validación TLS.
@@ -119,7 +119,7 @@ python -m pytest
 
 ## Fuera de alcance / pendiente
 
-Task Manager is now implemented for the local project registry. Still pending: multi-user authentication, organizations, agents, orchestration, dashboard, PI/Ollama and cloud services. Tasks are managed only; they are not assigned or executed.
+Fuera de alcance actual: autenticación multiusuario, organizaciones, exposición remota, ejecución autónoma de código, sandbox de agentes y proveedores cloud. Las fases 1G y 1H añaden ejecución local controlada y lectura explícita de archivos seleccionados; ninguna concede acceso directo al repositorio, sistema operativo ni herramientas a PI.
 
 La arquitectura de identidad está en [FACTORY-IDENTITY.md](docs/architecture/FACTORY-IDENTITY.md); el event system en [EVENT-SYSTEM.md](docs/architecture/EVENT-SYSTEM.md), con su contrato en [EVENT-ENVELOPE-V1.md](docs/contracts/EVENT-ENVELOPE-V1.md).
 
@@ -138,6 +138,12 @@ Foundation 1F adds read-only PI + local Ollama diagnostics and an internal summa
 
 ## Foundation 1G: controlled local execution
 
-Foundation 1G adds one task-scoped `TEXT_ONLY` summarization flow through PI and local Ollama. A task must be READY, belong to an active project, contain bounded source text in its description, and have acceptance criteria. Execution requires a one-use explicit authorization, persists a result and SHA-256 evidence, then waits for an explicit review. Only a human ACCEPT declaration can call Task Manager completion. Execution routes accept loopback clients only; operator/reviewer labels are self-declared because authentication is not implemented. There is no arbitrary-prompt, file, repository, shell, tool, or cloud execution route.
+Foundation 1G adds one task-scoped `TEXT_ONLY` summarization flow through PI and local Ollama. A task must be READY, belong to an active project, contain bounded source text in its description, and have acceptance criteria. Execution requires a one-use explicit authorization, persists a result and SHA-256 evidence, then waits for an explicit review. Only a human ACCEPT declaration can call Task Manager completion. Execution routes accept loopback clients only; operator/reviewer labels are self-declared because authentication is not implemented. There is no arbitrary-prompt, file-writing, repository, shell, tool, or cloud execution route.
 
 API routes: POST `/api/v1/tasks/{task_id}/authorize-execution`; POST `/api/v1/executions/{execution_id}/run` with `{"confirm_task_text":true}`; GET `/api/v1/executions/{execution_id}`; GET `/api/v1/tasks/{task_id}/executions`; POST `/api/v1/executions/{execution_id}/review`. Migration `0005_execution_evidence` adds execution, evidence and review tables. See [execution architecture](docs/architecture/EXECUTION-ARCHITECTURE.md), [Execution V1](docs/contracts/EXECUTION-V1.md), and [Foundation 1G report](docs/reports/FOUNDATION-1G-IMPLEMENTATION-REPORT.md).
+
+## Foundation 1H: read-only workspace context
+
+Foundation 1H adds an optional, task-scoped way to register a workspace root, validate and enable it, inventory eligible files, and create an immutable context from explicitly selected files. Only a READY task can use context. Inventory is bounded by depth, file count and scan time; selected reads are bounded by file count, file size and total context size. Sensitive/non-text files, traversal, and symlinks/reparse points are rejected. The backend reads the files; PI receives the task text and selected bounded context as untrusted input and has no direct filesystem, repository, shell, MCP, tool, extension, or cloud access. Workspace roots are user-selected and are not created or modified by registration.
+
+The `/api/v1/workspaces` routes manage roots, inventory and contexts; `POST /api/v1/executions/{execution_id}/run` may include an explicitly created `workspace_context_id`. Context manifests and evidence persist SHA-256 hashes, selected relative paths, and file hashes, without logging or storing the prompt contents in events. Migration `0006_workspace_context` adds workspace/context metadata. See [Workspace Manager architecture](docs/architecture/WORKSPACE-MANAGER.md), [Workspace Context V1](docs/contracts/WORKSPACE-CONTEXT-V1.md), and [Foundation 1H report](docs/reports/FOUNDATION-1H-IMPLEMENTATION-REPORT.md).

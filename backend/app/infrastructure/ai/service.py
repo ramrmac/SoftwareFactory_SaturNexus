@@ -1,6 +1,7 @@
 """Orchestrate a safe local-only PI to Ollama read-only probe."""
 
 from datetime import UTC, datetime
+from collections.abc import Callable
 import logging
 import os
 import threading
@@ -24,6 +25,7 @@ from app.infrastructure.ai.ollama import OllamaClient
 from app.infrastructure.ai.pi import (
     PiCli,
     PiRunner,
+    create_contextual_text_task_prompt,
     create_read_only_probe_prompt,
     create_text_task_prompt,
     extract_probe_summary,
@@ -218,11 +220,22 @@ class LocalAiIntegrationService:
 
     def run_text_task(self, input_text: str) -> TextTaskResult:
         """Execute one bounded user text transformation; no tools or cloud are available."""
+        return self._run_text_task_prompt(lambda: create_text_task_prompt(input_text))
+
+    def run_text_task_with_context(
+        self, input_text: str, context_text: str
+    ) -> TextTaskResult:
+        """Execute a text transformation with a bounded, explicitly selected context."""
+        return self._run_text_task_prompt(
+            lambda: create_contextual_text_task_prompt(input_text, context_text)
+        )
+
+    def _run_text_task_prompt(self, prompt_factory: Callable[[], str]) -> TextTaskResult:
         run_id = uuid4()
         started_at = datetime.now(UTC)
         started_clock = monotonic()
         try:
-            prompt = create_text_task_prompt(input_text)
+            prompt = prompt_factory()
         except (ValueError, UnicodeEncodeError):
             return self._text_failure(run_id, started_at, started_clock, LocalAiErrorCode.INVALID_RESPONSE)
         if not _PROBE_LOCK.acquire(blocking=False):
