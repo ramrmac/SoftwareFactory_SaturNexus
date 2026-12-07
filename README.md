@@ -131,3 +131,7 @@ See [PROJECT-MANAGER.md](docs/architecture/PROJECT-MANAGER.md) and [Project V1](
 ## Task Manager
 
 Foundation 1E adds project-scoped tasks with stable global_task_id UUIDs, priorities P0-P3, controlled lifecycle transitions, requester-declared completion, and atomic Event V1 records. See docs/architecture/TASK-MANAGER.md and docs/contracts/TASK-V1.md. API routes are under /api/v1/projects/{global_project_id}/tasks and /api/v1/tasks/{global_task_id}. Task management does not execute tasks or assign agents.
+
+## Local AI Integration
+
+Foundation 1F adds read-only PI + local Ollama diagnostics and an internal summary probe with tools disabled. It does not execute project tasks. Diagnostics are available at GET /api/v1/local-ai/health and GET /api/v1/local-ai/models. See docs/architecture/LOCAL-AI-INTEGRATION.md and docs/contracts/LOCAL-AGENT-ADAPTER-V1.md for local-only SATURN_LOCAL_AI_* configuration and probe restrictions.

@@ -4,6 +4,7 @@ from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -32,6 +33,13 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     database_path: str = "data/database/saturn_nexus.sqlite3"
+    local_ai_ollama_base_url: str = "http://127.0.0.1:11434"
+    local_ai_model: str = "qwen3.5:4b"
+    local_ai_ollama_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    local_ai_pi_command: str = "pi"
+    local_ai_pi_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+    local_ai_temp_directory: Path | None = None
+    local_ai_max_output_bytes: int = Field(default=8_192, ge=1_024, le=65_536)
 
     @property
     def cors_origin_list(self) -> list[str]:
