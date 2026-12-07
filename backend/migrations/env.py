@@ -18,6 +18,8 @@ from app.infrastructure.persistence.engine import (  # noqa: E402
     resolve_database_path,
     sqlite_url,
 )
+from app.modules.event_system.models import EventRecord  # noqa: E402,F401
+from app.modules.factory_identity.models import FactoryIdentityRecord  # noqa: E402,F401
 
 config = context.config
 if config.config_file_name is not None:

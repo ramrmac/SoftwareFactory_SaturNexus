@@ -137,7 +137,7 @@ def test_initial_alembic_migration_up_and_down_use_temp_database(
     get_settings.cache_clear()
     try:
         config = Config(str(ALEMBIC_INI))
-        command.upgrade(config, "head")
+        command.upgrade(config, "0001_initial")
         assert database_path.is_file()
         with closing(sqlite3.connect(database_path)) as connection:
             tables = {

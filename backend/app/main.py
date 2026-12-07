@@ -4,6 +4,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.routes.events import router as events_router
+from app.api.routes.factory import router as factory_router
 from app.api.routes.health import router as health_router
 from app.core.config import get_settings
 
@@ -34,3 +36,5 @@ async def handle_unexpected_error(_request: Request, _exc: Exception) -> JSONRes
 
 
 app.include_router(health_router, prefix=settings.api_v1_prefix)
+app.include_router(factory_router, prefix=f"{settings.api_v1_prefix}/factory", tags=["factory"])
+app.include_router(events_router, prefix=f"{settings.api_v1_prefix}/events", tags=["events"])

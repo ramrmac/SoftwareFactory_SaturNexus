@@ -1,6 +1,6 @@
 # Saturn Nexus
 
-Saturn Nexus es una Software Factory centralizada en preparación. Las fundaciones 1A y 1B establecen la aplicación mínima, la comunicación frontend/backend y la infraestructura de persistencia SQLite. No incluyen módulos de negocio.
+Saturn Nexus es una Software Factory centralizada en preparación. Las fundaciones 1A, 1B y 1C establecen la aplicación mínima, la infraestructura de persistencia SQLite, la identidad de instalación y un registro local de eventos. No incluyen módulos de negocio.
 
 ## Stack
 
@@ -51,6 +51,7 @@ python -m venv .venv
 ..\scripts\bootstrap-pip.ps1 -PythonPath .\.venv\Scripts\python.exe
 python -m pip install -e ".[dev]"
 alembic -c alembic.ini upgrade head
+    python -m app.modules.factory_identity
 uvicorn app.main:app --reload
 ```
 
@@ -79,7 +80,7 @@ alembic -c alembic.ini current
 alembic -c alembic.ini downgrade base
 ```
 
-La revisión inicial solo registra la versión técnica de Alembic; no hay tablas de negocio. Los comandos de migración y creación de base son explícitos. Las pruebas usan únicamente rutas temporales.
+La revisión `0001_initial` solo registra la versión técnica de Alembic; `0002_factory_identity_events` añade la identidad y el event log. Los comandos de migración y creación de identidad son explícitos. `python -m app.modules.factory_identity` es idempotente y registra la identidad y los eventos iniciales en una transacción. Las pruebas usan únicamente rutas temporales.
 
 Las funciones `create_backup`, `verify_integrity` y `restore_backup` usan la API SQLite de backup. La restauración exige destino y ruta activa explícitos, rechaza la base activa y no sustituye un destino existente sin `overwrite=True`.
 
@@ -113,7 +114,11 @@ python -m pytest
 - Pruebas unitarias del endpoint y la configuración de la API.
 - Persistencia SQLite explícita con SQLAlchemy 2, sesiones con commit/rollback y migraciones Alembic.
 - Verificación de integridad, backup consistente y restauración protegida.
+- Identidad persistente de instalación y event log local append-only.
+- Consultas `GET /api/v1/factory` y `GET /api/v1/events` con filtros/paginación.
 
 ## Fuera de alcance / pendiente
 
-No están implementados autenticación, modelos de negocio, proyectos, tareas, agentes, orquestación, dashboard administrativo, integraciones con PI/Ollama ni servicios cloud. La revisión inicial no crea tablas de negocio. No se crea una base de desarrollo hasta que se invoque explícitamente una conexión o migración.
+No están implementados autenticación, organizaciones, proyectos, tareas, agentes, orquestación, dashboard administrativo, publicación asíncrona de eventos, integraciones con PI/Ollama ni servicios cloud. La inicialización explícita de identidad es el único evento inicial automático. No se crea una base de desarrollo al arrancar la API.
+
+La arquitectura de identidad está en [FACTORY-IDENTITY.md](docs/architecture/FACTORY-IDENTITY.md); el event system en [EVENT-SYSTEM.md](docs/architecture/EVENT-SYSTEM.md), con su contrato en [EVENT-ENVELOPE-V1.md](docs/contracts/EVENT-ENVELOPE-V1.md).
