@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.security import LocalRequestSecurityMiddleware
 from app.api.routes.events import router as events_router
 from app.api.routes.executions import router as executions_router
 from app.api.routes.factory import router as factory_router
@@ -31,6 +32,10 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Accept", "Content-Type", "X-Correlation-ID", "X-Causation-ID"],
+)
+app.add_middleware(
+    LocalRequestSecurityMiddleware,
+    trusted_origins=settings.cors_origin_list,
 )
 
 

@@ -271,7 +271,12 @@ def test_diagnostic_api_is_read_only_and_does_not_expose_run_endpoint(
             )
 
     monkeypatch.setattr(local_ai_routes, "_service", lambda: ApiDouble())
-    client = TestClient(app)
+    client = TestClient(
+        app,
+        base_url="http://127.0.0.1:8000",
+        headers={"Origin": "http://localhost:5173"},
+        client=("127.0.0.1", 49152),
+    )
     assert client.get("/api/v1/local-ai/health").json()["status"] == "available"
     assert client.get("/api/v1/local-ai/models").json()["models"][0]["model_id"] == "qwen3.5:4b"
     assert client.post("/api/v1/local-ai/probe").status_code == 404

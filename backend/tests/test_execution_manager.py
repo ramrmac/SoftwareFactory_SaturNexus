@@ -493,7 +493,12 @@ def test_api_exposes_only_scoped_flow_and_uses_temporary_database(tmp_path, monk
         monkeypatch.setattr(execution_routes, "_orchestrator", Orchestrator(manager))
         app.dependency_overrides[get_existing_database] = lambda: db
         app.dependency_overrides[require_loopback_client] = lambda: None
-        with TestClient(app) as client:
+        with TestClient(
+            app,
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://localhost:5173"},
+            client=("127.0.0.1", 49152),
+        ) as client:
             unauthorized = client.post(
                 f"/api/v1/executions/{uuid4()}/run", json={"confirm_task_text": True}
             )

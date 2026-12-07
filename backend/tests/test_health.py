@@ -4,7 +4,12 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 
-client = TestClient(app)
+client = TestClient(
+    app,
+    base_url="http://127.0.0.1:8000",
+    headers={"Origin": "http://localhost:5173"},
+    client=("127.0.0.1", 49152),
+)
 
 
 def test_health_returns_service_status_and_version() -> None:

@@ -315,7 +315,12 @@ def test_projects_api_lifecycle_and_foundation_routes(
 ) -> None:
     database = _migrated_database(tmp_path / "api-projects.sqlite3", monkeypatch)
     app.dependency_overrides[get_existing_database] = lambda: database
-    client = TestClient(app)
+    client = TestClient(
+        app,
+        base_url="http://127.0.0.1:8000",
+        headers={"Origin": "http://localhost:5173"},
+        client=("127.0.0.1", 49152),
+    )
     try:
         created_response = client.post(
             "/api/v1/projects",
@@ -376,7 +381,12 @@ def test_project_queries_do_not_create_missing_database(
     missing_database = tmp_path / "must-not-exist.sqlite3"
     monkeypatch.setenv("SATURN_DATABASE_PATH", str(missing_database))
     get_settings.cache_clear()
-    client = TestClient(app)
+    client = TestClient(
+        app,
+        base_url="http://127.0.0.1:8000",
+        headers={"Origin": "http://localhost:5173"},
+        client=("127.0.0.1", 49152),
+    )
     try:
         assert client.get("/api/v1/projects").status_code == 503
         assert client.get(f"/api/v1/projects/{uuid4()}").status_code == 503

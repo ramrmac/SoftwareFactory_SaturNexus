@@ -3,8 +3,9 @@
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -40,6 +41,34 @@ class Settings(BaseSettings):
     local_ai_pi_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
     local_ai_temp_directory: Path | None = None
     local_ai_max_output_bytes: int = Field(default=8_192, ge=1_024, le=65_536)
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_loopback_cors_origins(cls, value: str) -> str:
+        for candidate in value.split(","):
+            origin = candidate.strip()
+            if not origin:
+                continue
+            try:
+                parsed = urlsplit(origin)
+                hostname = parsed.hostname
+                port = parsed.port
+            except ValueError as exc:
+                raise ValueError("CORS origins must be valid loopback origins") from exc
+            if (
+                parsed.scheme not in {"http", "https"}
+                or hostname not in {"localhost", "127.0.0.1", "::1"}
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or (port is not None and not 1 <= port <= 65_535)
+            ):
+                raise ValueError(
+                    "CORS origins must use HTTP(S) and a loopback host only"
+                )
+        return value
 
     @property
     def cors_origin_list(self) -> list[str]:

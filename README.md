@@ -59,13 +59,15 @@ El bootstrap actualiza pip usando TLS de Windows y una verificación SHA-256 del
 
 El backend queda disponible en `http://127.0.0.1:8000`. Salud: `http://127.0.0.1:8000/api/v1/health`. OpenAPI y Swagger UI se habilitan en el entorno `development` en `/openapi.json` y `/docs`.
 
+La API acepta únicamente las autoridades `127.0.0.1:8000`, `localhost:8000` y `[::1]:8000`, y rechaza conexiones cuyo peer no sea loopback. Las solicitudes mutantes requieren un `Origin` local permitido; `GET`, `HEAD` y `OPTIONS` pueden omitirse ese encabezado. La validación no confía únicamente en CORS. No expongas el backend a una interfaz pública ni lo coloques detrás de un proxy que reescriba `Host` sin un diseño de seguridad específico.
+
 Configuración centralizada por variables de entorno:
 
 | Variable | Valor predeterminado | Descripción |
 |---|---|---|
 | `SATURN_ENVIRONMENT` | `development` | Entorno; deshabilita OpenAPI fuera de desarrollo. |
 | `SATURN_API_V1_PREFIX` | `/api/v1` | Prefijo de la API. |
-| `SATURN_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Orígenes permitidos, separados por comas. |
+| `SATURN_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Orígenes HTTP(S) de loopback permitidos, separados por comas; no admite dominios externos. |
 | `SATURN_DATABASE_PATH` | `data/database/saturn_nexus.sqlite3` | Archivo SQLite; rutas relativas se resuelven desde la raíz del repositorio. `:memory:` habilita una base en memoria. |
 
 Importar la aplicación o los módulos de persistencia no crea directorios ni archivos. La conexión/creación se solicita explícitamente con `create_database()`; Alembic crea el archivo al ejecutar una migración. El endpoint `/api/v1/health` no depende de la base.
@@ -94,7 +96,7 @@ npm install
 npm run dev
 ```
 
-Vite sirve la interfaz en `http://localhost:5173`. La URL del backend se configura con `VITE_API_BASE_URL`; el valor predeterminado es `http://127.0.0.1:8000`. Para cambiarla, defina esa variable en el entorno antes de iniciar Vite o use un archivo `.env.local` local (ignorado por Git).
+Vite sirve la interfaz en `http://localhost:5173`. La URL del backend se configura con `VITE_API_BASE_URL`; el valor predeterminado es `http://127.0.0.1:8000`. Si se cambia, debe usar una autoridad loopback permitida en el puerto `8000`; cambiar el puerto requiere una revisión explícita de la política Host. Defina la variable antes de iniciar Vite o use un archivo `.env.local` local (ignorado por Git).
 
 ## Pruebas
 

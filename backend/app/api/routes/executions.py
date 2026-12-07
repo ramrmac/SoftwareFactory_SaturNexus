@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, s
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.api.dependencies import get_existing_database
+from app.api.security import host_header_error, loopback_peer_error
 from app.core.config import get_settings
 from app.infrastructure.ai.config import LocalAiConfig
 from app.infrastructure.ai.service import LocalAiIntegrationService
@@ -38,12 +39,11 @@ _orchestrator = Orchestrator(ExecutionManager(_adapter))
 
 
 def require_loopback_client(request: Request) -> None:
-    """Refuse execution and evidence access from non-local network clients."""
-    host = request.client.host if request.client else ""
-    if host.startswith("::ffff:"):
-        host = host.removeprefix("::ffff:")
-    if host not in {"127.0.0.1", "::1", "localhost"}:
-        raise HTTPException(status_code=403, detail="Execution API is restricted to local clients")
+    """Require a loopback peer and an explicitly allowed local Host authority."""
+    rejection = loopback_peer_error(request.scope) or host_header_error(request.scope)
+    if rejection is not None:
+        status_code, detail = rejection
+        raise HTTPException(status_code=status_code, detail=detail)
 
 
 def _handle_error(exc: Exception) -> None:

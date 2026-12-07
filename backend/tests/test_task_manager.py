@@ -483,7 +483,12 @@ def test_task_api_lifecycle_and_previous_foundation_routes(
     database = _database(tmp_path / "task-api.sqlite3", monkeypatch)
     project = _project(database)
     app.dependency_overrides[get_existing_database] = lambda: database
-    client = TestClient(app)
+    client = TestClient(
+        app,
+        base_url="http://127.0.0.1:8000",
+        headers={"Origin": "http://localhost:5173"},
+        client=("127.0.0.1", 49152),
+    )
     try:
         created = client.post(
             f"/api/v1/projects/{project.global_project_id}/tasks",

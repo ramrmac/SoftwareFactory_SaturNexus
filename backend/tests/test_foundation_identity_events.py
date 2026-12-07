@@ -351,7 +351,12 @@ def test_identity_events_api_and_health_do_not_create_database(
     missing_path = tmp_path / "not-created.sqlite3"
     monkeypatch.setenv("SATURN_DATABASE_PATH", str(missing_path))
     get_settings.cache_clear()
-    client = TestClient(app)
+    client = TestClient(
+        app,
+        base_url="http://127.0.0.1:8000",
+        headers={"Origin": "http://localhost:5173"},
+        client=("127.0.0.1", 49152),
+    )
     try:
         assert client.get("/api/v1/health").status_code == 200
         assert client.get("/api/v1/factory").status_code == 503
