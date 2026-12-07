@@ -50,6 +50,14 @@ python -m pip install -e ".[dev]"
 uvicorn app.main:app --reload
 ```
 
+Si `pip` en Windows falla con `CERTIFICATE_VERIFY_FAILED`, y el certificado raíz necesario ya está instalado en el almacén de certificados de Windows, instala usando el almacén de confianza del sistema:
+
+```powershell
+python -m pip install --use-feature=truststore -e ".[dev]"
+```
+
+Este método mantiene activa la validación TLS. No uses `--trusted-host` ni desactives la verificación de certificados. Consulta el [informe de resolución de Fundación 1A](docs/reports/FOUNDATION-1A-RESOLUTION-REPORT.md) para el resultado de la reevaluación.
+
 El backend queda disponible en `http://127.0.0.1:8000`. Salud: `http://127.0.0.1:8000/api/v1/health`. OpenAPI y Swagger UI se habilitan en el entorno `development` en `/openapi.json` y `/docs`.
 
 Configuración centralizada por variables de entorno:

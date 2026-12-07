@@ -72,7 +72,7 @@ La primera instalación npm falló porque npm no podía escribir en la caché gl
 
 ## 7. Pruebas y verificaciones
 
-Máximo diez verificaciones concretas; resultados de esta entrega:
+La siguiente tabla conserva el resultado del primer intento, antes de resolver el acceso TLS de pip. La reevaluación posterior y vigente consta en la sección 13.
 
 | # | Verificación | Resultado |
 |---|---|---|
@@ -123,6 +123,29 @@ Máximo diez verificaciones concretas; resultados de esta entrega:
 
 ## 12. Veredicto final
 
-# REJECTED
+# REJECTED — primer intento (superado por la reevaluación de la sección 13)
 
-El backend no pudo instalar sus dependencias, iniciar ni pasar pruebas; por ello fallan criterios obligatorios de aceptación. La estructura y el frontend están preparados, pero esta entrega no se declara aprobada ni completada. Para reevaluarla se requiere resolver la confianza TLS de PyPI en el entorno de instalación y volver a ejecutar las verificaciones bloqueadas, sin desactivar TLS.
+Este fue el veredicto al cierre de la primera ejecución, cuando pip no podía validar el certificado TLS de PyPI. El bloqueo se resolvió después con el almacén de certificados del sistema, sin desactivar TLS. La reevaluación que reemplaza este resultado está documentada a continuación y en [FOUNDATION-1A-RESOLUTION-REPORT.md](FOUNDATION-1A-RESOLUTION-REPORT.md).
+
+## 13. Reevaluación posterior
+
+**Fecha:** 2026-12-07. Se repitieron las verificaciones tras la resolución del acceso TLS. Estos resultados reemplazan el estado de aceptación del primer intento.
+
+| Criterio reevaluado | Resultado y evidencia |
+|---|---|
+| Dependencias e importación del backend | **PASS** — FastAPI 0.165.2, Uvicorn 0.56.0, Pydantic Settings 2.16.4, Pytest 8.4.2 y HTTPX 0.29.0 importan desde `backend/.venv`. |
+| Pruebas backend | **PASS** — `python -m pytest -q`: 2 passed. Starlette emite una advertencia de deprecación relacionada con HTTPX; no afecta el resultado. |
+| Inicio y endpoint real | **PASS** — Uvicorn inició en `127.0.0.1:8765`; `GET /api/v1/health` devolvió HTTP 200 y `{"status":"ok","service":"Saturn Nexus API","version":"0.1.0"}`. El servidor se detuvo al finalizar la comprobación. |
+| OpenAPI | **PASS** — `/openapi.json` respondió y contiene `/api/v1/health`. |
+| CORS frontend-backend | **PASS** — preflight desde `http://localhost:5173` para GET respondió HTTP 200 con `Access-Control-Allow-Origin` correspondiente. |
+| Frontend | **PASS** — `npm --prefix frontend run build` completó; Vite transformó 33 módulos. |
+| Configuración y límites de Git | **PASS** — reglas verificadas para `.venv`, `node_modules`, `dist`, caché npm, `.env`, bases de datos, artefactos y logs. Los `.gitkeep` de `data/` permanecen incluidos. |
+| Persistencia | **PASS** — no se encontraron archivos SQLite; no se crearon bases ni migraciones. |
+| Documentación | **PASS** — README, arquitectura, ADR, contrato de salud e informes presentes. |
+| Repositorio anterior | **PASS** — continúa limpio en `feature/v022-phase-a-stabilization`, HEAD `14081ed1d7f22f988d9b4fb01823092669ad6269`. |
+
+### Veredicto final reevaluado
+
+# APPROVED
+
+Los criterios obligatorios de la Fundación 1A pasan tras la instalación segura de dependencias y las comprobaciones repetidas. La advertencia deprecada de Starlette/HTTPX no impide el uso de esta base. No se implementó Fundación 1B ni se conectaron servicios externos.
