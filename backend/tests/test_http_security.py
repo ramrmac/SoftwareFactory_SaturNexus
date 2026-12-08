@@ -9,6 +9,8 @@ from app.main import app
 
 LOCAL_ORIGIN = "http://localhost:5173"
 LOCAL_HOST = "127.0.0.1:8000"
+NEW_LOCAL_ORIGIN = "http://localhost:5174"
+NEW_LOCAL_HOST = "127.0.0.1:8080"
 
 
 def _client(*, origin: str | None = LOCAL_ORIGIN) -> TestClient:
@@ -23,8 +25,20 @@ def _client(*, origin: str | None = LOCAL_ORIGIN) -> TestClient:
     )
 
 
-def test_loopback_host_and_dashboard_origin_allow_health_requests() -> None:
-    with _client() as client:
+def _new_client(*, origin: str | None = NEW_LOCAL_ORIGIN) -> TestClient:
+    headers = {"Accept": "application/json"}
+    if origin is not None:
+        headers["Origin"] = origin
+    return TestClient(
+        app,
+        base_url=f"http://{NEW_LOCAL_HOST}",
+        headers=headers,
+        client=("127.0.0.1", 49153),
+    )
+
+
+def test_new_loopback_host_and_dashboard_origin_allow_health_requests() -> None:
+    with _new_client() as client:
         assert client.get("/api/v1/health").status_code == 503
         response = client.options(
             "/api/v1/projects",
@@ -34,7 +48,7 @@ def test_loopback_host_and_dashboard_origin_allow_health_requests() -> None:
             },
         )
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == LOCAL_ORIGIN
+    assert response.headers["access-control-allow-origin"] == NEW_LOCAL_ORIGIN
 
 
 @pytest.mark.parametrize(
@@ -98,8 +112,8 @@ def test_all_mutating_methods_require_origin(method: str) -> None:
     assert response.status_code == 403
 
 
-def test_get_without_origin_remains_available_to_local_dashboard_clients() -> None:
-    with _client(origin=None) as client:
+def test_new_get_without_origin_is_rejected() -> None:
+    with _new_client(origin=None) as client:
         response = client.get("/api/v1/health")
     assert response.status_code == 503
 
@@ -139,8 +153,8 @@ def test_execution_and_workspace_routes_reject_untrusted_hosts(
     assert response.status_code == 403
 
 
-def test_context_detail_rejects_external_origin_before_lookup() -> None:
-    with _client() as client:
+def test_new_context_detail_rejects_external_origin_before_lookup() -> None:
+    with _new_client() as client:
         response = client.get(
             f"/api/v1/workspace-contexts/{uuid4()}",
             headers={"Origin": "https://attacker.example"},
@@ -148,12 +162,12 @@ def test_context_detail_rejects_external_origin_before_lookup() -> None:
     assert response.status_code == 403
 
 
-def test_remote_peer_is_rejected_even_with_local_host_and_origin() -> None:
+def test_new_remote_peer_is_rejected_even_with_local_host_and_origin() -> None:
     with TestClient(
         app,
-        base_url=f"http://{LOCAL_HOST}",
-        headers={"Origin": LOCAL_ORIGIN},
-        client=("192.0.2.10", 49152),
+        base_url=f"http://{NEW_LOCAL_HOST}",
+        headers={"Origin": NEW_LOCAL_ORIGIN},
+        client=("192.0.2.10", 49153),
     ) as client:
         response = client.get("/api/v1/health")
     assert response.status_code == 403

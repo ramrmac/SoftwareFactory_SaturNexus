@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     app_version: str = _app_version()
     environment: str = "development"
     api_v1_prefix: str = "/api/v1"
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"
     database_path: str = "data/database/saturn_nexus.sqlite3"
     local_ai_ollama_base_url: str = "http://127.0.0.1:11434"
     local_ai_model: str = "qwen3.5:4b"
