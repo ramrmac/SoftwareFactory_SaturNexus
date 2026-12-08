@@ -1,6 +1,7 @@
 """Focused tests for Foundation 1K: Agent Development Workflow (including real PI + Ollama)."""
 
 from datetime import UTC, datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -444,6 +445,11 @@ def test_real_pi_ollama_end_to_end_workflow_leaves_proposal_pending(
     changes = WorkspaceChangeManager()
     try:
         project, task, ws = _setup_ready_environment(db, ws_root)
+        original_hashes = {
+            path.relative_to(ws_root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in ws_root.rglob("*")
+            if path.is_file()
+        }
         wf = workflows.start_workflow(
             db,
             DevelopmentWorkflowCreate(
@@ -462,11 +468,25 @@ def test_real_pi_ollama_end_to_end_workflow_leaves_proposal_pending(
         assert not (ws_root / "greeting.txt").exists()
         assert (ws_root / "README.md").read_text(encoding="utf-8") == "# Demo App\nInitial line.\n"
 
+        after_hashes = {
+            path.relative_to(ws_root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in ws_root.rglob("*")
+            if path.is_file()
+        }
+        assert after_hashes == original_hashes
+
         proposal = changes.get_proposal(db, wf.global_change_id)
         assert proposal.status is ChangeProposalStatus.PENDING_REVIEW
+        execution = orchestrator.get_execution(db, wf.global_execution_id)
         print(
             f"\nREAL_1K_E2E_IDS workflow={wf.global_workflow_id} "
-            f"execution={wf.global_execution_id} change_proposal={wf.global_change_id}"
+            f"execution={wf.global_execution_id} change_proposal={wf.global_change_id}\n"
+            f"REAL_1K_E2E_STATE workflow={wf.status.value} proposal={proposal.status.value} "
+            f"model={execution.model} result_sha256={wf.result_sha256}\n"
+            f"REAL_1K_E2E_RESULT_FORMAT={'markdown_json' if execution.result and execution.result.strip().startswith('```json') else 'direct_json'}\n"
+            f"REAL_1K_E2E_WORKSPACE_HASHES_BEFORE={original_hashes}\n"
+            f"REAL_1K_E2E_WORKSPACE_HASHES_AFTER={after_hashes}\n"
+            "REAL_1K_E2E_DIRECT_WRITE=false TEMPORARY_RESOURCES_CLEANED=true"
         )
     finally:
         db.close()

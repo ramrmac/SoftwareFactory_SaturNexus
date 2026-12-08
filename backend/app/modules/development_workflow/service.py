@@ -34,6 +34,7 @@ from app.modules.event_system.service import EventService
 from app.modules.execution_manager.contracts import (
     AuthorizationRequest,
     ExecutionStatus,
+    MAX_RESULT_BYTES,
     TextExecutionRequest,
 )
 from app.modules.execution_manager.exceptions import (
@@ -59,6 +60,7 @@ from app.modules.workspace_manager.contracts import (
     WorkspaceContextBuildRequest,
     WorkspaceValidationStatus,
 )
+from app.modules.workspace_manager.filesystem import normalize_relative_path
 from app.modules.workspace_manager.exceptions import (
     WorkspaceAccessError,
     WorkspaceLimitError,
@@ -441,8 +443,28 @@ class DevelopmentWorkflowService:
 
     @staticmethod
     def _parse_structured_output(raw_text: str) -> StructuredAgentProposal:
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            raise WorkflowValidationError("Agent output must be non-empty text")
+        if len(raw_text.encode("utf-8")) > MAX_RESULT_BYTES:
+            raise WorkflowValidationError(
+                f"Agent output exceeds the {MAX_RESULT_BYTES}-byte limit"
+            )
+
+        candidate = raw_text.strip()
+        if candidate.startswith("```"):
+            lines = candidate.splitlines()
+            if (
+                len(lines) < 3
+                or lines[0] != "```json"
+                or lines[-1] != "```"
+            ):
+                raise WorkflowValidationError(
+                    "Agent output must be one complete ```json``` block"
+                )
+            candidate = "\n".join(lines[1:-1])
+
         try:
-            parsed = json.loads(raw_text)
+            parsed = json.loads(candidate)
         except json.JSONDecodeError as exc:
             raise WorkflowValidationError(
                 f"Agent output is not valid JSON: {exc.msg}"
@@ -450,9 +472,24 @@ class DevelopmentWorkflowService:
         if not isinstance(parsed, dict):
             raise WorkflowValidationError("Agent output must be a JSON object")
         try:
-            return StructuredAgentProposal.model_validate(parsed)
+            proposal = StructuredAgentProposal.model_validate(parsed)
         except ValidationError as exc:
             raise WorkflowValidationError(f"Agent structured output validation failed: {exc}") from exc
+
+        seen_paths: set[str] = set()
+        for operation in proposal.operations:
+            try:
+                normalized_path = "/".join(normalize_relative_path(operation.relative_path))
+            except WorkspaceValidationError as exc:
+                raise WorkflowValidationError(
+                    f"Agent operation path is invalid: {operation.relative_path}"
+                ) from exc
+            if normalized_path in seen_paths:
+                raise WorkflowValidationError(
+                    f"Agent output contains duplicate operation path: {normalized_path}"
+                )
+            seen_paths.add(normalized_path)
+        return proposal
 
     def _transition(
         self,
