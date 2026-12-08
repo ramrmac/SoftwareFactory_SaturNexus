@@ -203,6 +203,212 @@ def test_propose_create_and_update_without_modifying_workspace_and_diff(
         db.close()
 
 
+def test_create_nested_directories_is_proposed_reviewed_and_applied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _migrated_db(tmp_path, monkeypatch)
+    ws_root = tmp_path / "ws_nested"
+    manager = WorkspaceChangeManager()
+    try:
+        project, ws = _setup_project_and_workspace(db, ws_root)
+        proposal = manager.propose_changes(
+            db,
+            WorkspaceChangeProposalCreate(
+                global_project_id=project.global_project_id,
+                global_workspace_id=ws.global_workspace_id,
+                title="Create nested source file",
+                operations=(
+                    ChangeOperationInput(
+                        operation_type=ChangeOperationType.CREATE,
+                        relative_path="src/modules/example/hello.py",
+                        proposed_content="def hello() -> str:\n    return 'hello'\n",
+                    ),
+                ),
+            ),
+        )
+
+        assert proposal.status is ChangeProposalStatus.PENDING_REVIEW
+        assert not (ws_root / "src").exists()
+        diff = manager.get_diff(db, proposal.global_change_id)
+        assert diff.items[0].relative_path == "src/modules/example/hello.py"
+        assert "+def hello() -> str:" in diff.items[0].diff_text
+
+        reviewed = manager.review_proposal(
+            db,
+            proposal.global_change_id,
+            WorkspaceChangeReviewRequest(
+                decision=ChangeReviewDecision.APPROVE,
+                reviewer_label="human-reviewer",
+                reviewed_proposal_sha256=proposal.proposal_sha256,
+            ),
+        )
+        assert reviewed.status is ChangeProposalStatus.APPROVED
+
+        applied = manager.apply_proposal(
+            db,
+            proposal.global_change_id,
+            WorkspaceChangeApplyRequest(
+                confirm_apply=True,
+                expected_proposal_sha256=proposal.proposal_sha256,
+            ),
+        )
+        assert applied.status is ChangeProposalStatus.APPLIED
+        assert (ws_root / "src/modules/example/hello.py").read_text(encoding="utf-8") == (
+            "def hello() -> str:\n    return 'hello'\n"
+        )
+    finally:
+        db.close()
+
+
+def test_create_failure_rolls_back_new_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _migrated_db(tmp_path, monkeypatch)
+    ws_root = tmp_path / "ws_nested_rollback"
+    manager = WorkspaceChangeManager()
+    try:
+        project, ws = _setup_project_and_workspace(db, ws_root)
+        proposal = manager.propose_changes(
+            db,
+            WorkspaceChangeProposalCreate(
+                global_project_id=project.global_project_id,
+                global_workspace_id=ws.global_workspace_id,
+                title="Rollback nested files",
+                operations=(
+                    ChangeOperationInput(
+                        operation_type=ChangeOperationType.CREATE,
+                        relative_path="src/first.txt",
+                        proposed_content="first\n",
+                    ),
+                    ChangeOperationInput(
+                        operation_type=ChangeOperationType.CREATE,
+                        relative_path="src/second.txt",
+                        proposed_content="second\n",
+                    ),
+                ),
+            ),
+        )
+        manager.review_proposal(
+            db,
+            proposal.global_change_id,
+            WorkspaceChangeReviewRequest(
+                decision=ChangeReviewDecision.APPROVE,
+                reviewer_label="human-reviewer",
+                reviewed_proposal_sha256=proposal.proposal_sha256,
+            ),
+        )
+
+        from app.modules.workspace_change_manager import service as change_service_mod
+
+        real_write = change_service_mod.write_bytes_same_volume
+        calls = 0
+
+        def fail_second_write(target_path: Path, payload: bytes) -> None:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("simulated nested write failure")
+            real_write(target_path, payload)
+
+        monkeypatch.setattr(change_service_mod, "write_bytes_same_volume", fail_second_write)
+        with pytest.raises(WorkspaceChangeError):
+            manager.apply_proposal(
+                db,
+                proposal.global_change_id,
+                WorkspaceChangeApplyRequest(
+                    confirm_apply=True,
+                    expected_proposal_sha256=proposal.proposal_sha256,
+                ),
+            )
+
+        failed = manager.get_proposal(db, proposal.global_change_id)
+        assert failed.status is ChangeProposalStatus.FAILED
+        assert failed.recovery_status == "RESTORED_VERIFIED"
+        assert not (ws_root / "src").exists()
+    finally:
+        db.close()
+
+
+def test_create_and_update_path_rules_remain_strict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _migrated_db(tmp_path, monkeypatch)
+    ws_root = tmp_path / "ws_path_rules"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    manager = WorkspaceChangeManager()
+    try:
+        project, ws = _setup_project_and_workspace(db, ws_root)
+
+        with pytest.raises(WorkspaceChangeValidationError):
+            manager.propose_changes(
+                db,
+                WorkspaceChangeProposalCreate(
+                    global_project_id=project.global_project_id,
+                    global_workspace_id=ws.global_workspace_id,
+                    title="Missing update",
+                    operations=(
+                        ChangeOperationInput(
+                            operation_type=ChangeOperationType.UPDATE,
+                            relative_path="src/missing.ts",
+                            proposed_content="nope",
+                        ),
+                    ),
+                ),
+            )
+
+        for bad_path in ("../outside.txt", str(ws_root / "absolute.txt"), "src/../../escape.txt"):
+            with pytest.raises(WorkspaceChangeValidationError):
+                manager.propose_changes(
+                    db,
+                    WorkspaceChangeProposalCreate(
+                        global_project_id=project.global_project_id,
+                        global_workspace_id=ws.global_workspace_id,
+                        title="Unsafe path",
+                        operations=(
+                            ChangeOperationInput(
+                                operation_type=ChangeOperationType.CREATE,
+                                relative_path=bad_path,
+                                proposed_content="blocked",
+                            ),
+                        ),
+                    ),
+                )
+
+        link = ws_root / "linked"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            link = None
+        if link is not None:
+            with pytest.raises((WorkspaceChangeAccessError, WorkspaceChangeValidationError)):
+                manager.propose_changes(
+                    db,
+                    WorkspaceChangeProposalCreate(
+                        global_project_id=project.global_project_id,
+                        global_workspace_id=ws.global_workspace_id,
+                        title="Symlink escape",
+                        operations=(
+                            ChangeOperationInput(
+                                operation_type=ChangeOperationType.CREATE,
+                                relative_path="linked/escape.txt",
+                                proposed_content="blocked",
+                            ),
+                        ),
+                    ),
+                )
+
+        for unsupported in ("DELETE", "RENAME"):
+            with pytest.raises(ValidationError):
+                ChangeOperationInput(
+                    operation_type=unsupported,
+                    relative_path="blocked.txt",
+                    proposed_content="blocked",
+                )
+    finally:
+        db.close()
+
+
 def test_proposal_rejects_unsafe_paths_symlinks_binary_and_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

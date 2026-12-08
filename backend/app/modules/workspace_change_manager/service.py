@@ -37,6 +37,7 @@ from app.modules.workspace_change_manager.exceptions import (
 )
 from app.modules.workspace_change_manager.filesystem import (
     build_unified_diff,
+    ensure_safe_parent_directories,
     read_utf8_text_file,
     resolve_safe_target,
     sha256_bytes,
@@ -97,6 +98,7 @@ class WorkspaceChangeManager:
             normalized_rel, target_path, exists = resolve_safe_target(
                 workspace.declared_path,
                 op.relative_path,
+                allow_missing_parents=op.operation_type is ChangeOperationType.CREATE,
             )
             if normalized_rel in seen_paths:
                 raise WorkspaceChangeValidationError(
@@ -391,6 +393,7 @@ class WorkspaceChangeManager:
             normalized_rel, target_path, exists = resolve_safe_target(
                 workspace.declared_path,
                 op["relative_path"],
+                allow_missing_parents=op["operation_type"] is ChangeOperationType.CREATE,
             )
             if op["operation_type"] is ChangeOperationType.CREATE:
                 if exists:
@@ -475,8 +478,29 @@ class WorkspaceChangeManager:
 
         # Phase 4: Controlled write + post-write hash verification + rollback on failure.
         applied_items: list[dict] = []
+        created_directories: list[Path] = []
         try:
             for item in apply_plan:
+                if item["operation_type"] is ChangeOperationType.CREATE:
+                    created_directories.extend(
+                        ensure_safe_parent_directories(
+                            workspace.declared_path,
+                            item["relative_path"],
+                        )
+                    )
+                    # Re-resolve after directory creation so a path component
+                    # introduced or changed between planning and writing is
+                    # rejected before the atomic file replacement.
+                    _, verified_target, verified_exists = resolve_safe_target(
+                        workspace.declared_path,
+                        item["relative_path"],
+                        allow_missing_parents=False,
+                    )
+                    if verified_exists:
+                        raise WorkspaceChangeConflictError(
+                            f"CREATE target appeared during application: '{item['relative_path']}'"
+                        )
+                    item["target_path"] = verified_target
                 write_bytes_same_volume(item["target_path"], item["proposed_bytes"])
                 applied_items.append(item)
 
@@ -487,7 +511,10 @@ class WorkspaceChangeManager:
                         f"Post-apply hash verification failed for '{item['relative_path']}'"
                     )
         except Exception as exc:
-            recovery_status = self._rollback_applied_items(applied_items)
+            recovery_status = self._rollback_applied_items(
+                applied_items,
+                created_directories=created_directories,
+            )
             failed_at = datetime.now(UTC)
             with database.session() as session:
                 row = self._repository.get_proposal(session, change_id)
@@ -540,7 +567,12 @@ class WorkspaceChangeManager:
             assert loaded is not None
             return self._to_response(loaded)
 
-    def _rollback_applied_items(self, applied_items: list[dict]) -> str:
+    def _rollback_applied_items(
+        self,
+        applied_items: list[dict],
+        *,
+        created_directories: list[Path] | None = None,
+    ) -> str:
         all_verified = True
         for item in reversed(applied_items):
             target_path: Path = item["target_path"]
@@ -557,6 +589,14 @@ class WorkspaceChangeManager:
                     if restored_sha != item["original_sha256"]:
                         all_verified = False
             except Exception:
+                all_verified = False
+        for directory in reversed(created_directories or []):
+            try:
+                directory.rmdir()
+            except OSError:
+                # A directory may contain a file from an operation that was
+                # not applied by this transaction, or may have been changed
+                # concurrently.  Keep it and report recovery as unverified.
                 all_verified = False
         return "RESTORED_VERIFIED" if all_verified else "RECOVERY_FAILED"
 

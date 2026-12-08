@@ -10,6 +10,7 @@ import tempfile
 from app.modules.workspace_change_manager.contracts import MAX_FILE_BYTES
 from app.modules.workspace_change_manager.exceptions import (
     WorkspaceChangeAccessError,
+    WorkspaceChangeError,
     WorkspaceChangeValidationError,
 )
 from app.modules.workspace_manager.exceptions import (
@@ -45,8 +46,14 @@ def _reject_symlink_or_reparse(path: Path) -> None:
 def resolve_safe_target(
     workspace_root: str,
     relative_path: str,
+    *,
+    allow_missing_parents: bool = False,
 ) -> tuple[str, Path, bool]:
-    """Validate workspace containment and return (normalized_rel, target_path, exists)."""
+    """Validate workspace containment and return (normalized_rel, target_path, exists).
+
+    Missing parents are accepted only for a CREATE operation.  They are not
+    created here: proposal construction must remain side-effect free.
+    """
     try:
         parts = normalize_relative_path(relative_path)
         canonical_root = validate_workspace_root(workspace_root)
@@ -55,12 +62,18 @@ def resolve_safe_target(
 
     normalized_rel = "/".join(parts)
     current = Path(canonical_root)
+    missing_parent = False
     for directory_part in parts[:-1]:
         current = current / directory_part
-        if not current.exists():
-            raise WorkspaceChangeValidationError(
-                f"Parent directory does not exist (directory creation is not enabled): {directory_part}"
-            )
+        if missing_parent or not current.exists():
+            if not allow_missing_parents:
+                raise WorkspaceChangeValidationError(
+                    f"Parent directory does not exist (directory creation is not enabled): {directory_part}"
+                )
+            # Once a parent is absent, later components are not inspectable
+            # until the approved application phase creates the chain.
+            missing_parent = True
+            continue
         _reject_symlink_or_reparse(current)
         if not current.is_dir():
             raise WorkspaceChangeValidationError(
@@ -87,6 +100,60 @@ def resolve_safe_target(
     if not _path_is_within(canonical_root, candidate_resolved):
         raise WorkspaceChangeAccessError("Target path escapes workspace root")
     return normalized_rel, Path(candidate_resolved), False
+
+
+def ensure_safe_parent_directories(
+    workspace_root: str,
+    relative_path: str,
+) -> tuple[Path, ...]:
+    """Create and verify missing parents for one approved CREATE operation.
+
+    Directories are created one component at a time so symlinks/reparse
+    points and non-directory collisions are rejected.  The returned paths are
+    exactly the directories created by this call and can therefore be removed
+    during application rollback when they remain empty.
+    """
+    try:
+        parts = normalize_relative_path(relative_path)
+        canonical_root = validate_workspace_root(workspace_root)
+    except (WorkspaceValidationError, WorkspaceAccessError) as exc:
+        raise WorkspaceChangeValidationError(str(exc)) from exc
+
+    current = Path(canonical_root)
+    created: list[Path] = []
+    for directory_part in parts[:-1]:
+        candidate = current / directory_part
+        if candidate.exists() or candidate.is_symlink():
+            _reject_symlink_or_reparse(candidate)
+            if not candidate.is_dir():
+                raise WorkspaceChangeValidationError(
+                    f"Path component is not a directory: {directory_part}"
+                )
+        else:
+            try:
+                candidate.mkdir()
+            except FileExistsError:
+                # A concurrent creator may have won the race.  Re-validate
+                # what now occupies the component before continuing.
+                pass
+            except OSError as exc:
+                raise WorkspaceChangeError(
+                    f"Could not create parent directory '{directory_part}'"
+                ) from exc
+            else:
+                created.append(candidate)
+            _reject_symlink_or_reparse(candidate)
+            if not candidate.is_dir():
+                raise WorkspaceChangeValidationError(
+                    f"Path component is not a directory: {directory_part}"
+                )
+
+        resolved = str(candidate.resolve())
+        if not _path_is_within(canonical_root, resolved):
+            raise WorkspaceChangeAccessError("Resolved directory escapes workspace root")
+        current = candidate
+
+    return tuple(created)
 
 
 def read_utf8_text_file(target_path: Path, *, max_bytes: int = MAX_FILE_BYTES) -> tuple[str, bytes, str]:
