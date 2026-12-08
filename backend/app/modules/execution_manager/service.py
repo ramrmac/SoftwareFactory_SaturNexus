@@ -14,6 +14,8 @@ from app.infrastructure.ai.contracts import (
 )
 from app.infrastructure.ai.exceptions import LocalAiErrorCode
 from app.infrastructure.persistence.database import Database
+from app.modules.agent_manager.exceptions import AgentPolicyError
+from app.modules.agent_manager.service import AgentManagerService
 from app.modules.event_system.contracts import EventCreate
 from app.modules.event_system.service import EventService
 from app.modules.execution_manager.contracts import (
@@ -54,12 +56,14 @@ class ExecutionManager:
         event_service: EventService | None = None,
         task_manager: TaskManager | None = None,
         policy_manager: PolicyManager | None = None,
+        agent_manager: AgentManagerService | None = None,
     ) -> None:
         self._adapter = adapter
         self._repository = repository or ExecutionRepository()
         self._events = event_service or EventService()
         self._tasks = task_manager or TaskManager(event_service=self._events)
         self._policy = policy_manager or PolicyManager(task_manager=self._tasks)
+        self._agents = agent_manager or AgentManagerService()
 
     def authorize(
         self,
@@ -95,6 +99,24 @@ class ExecutionManager:
                 raise ExecutionConflictError("Task already has an active authorization or execution")
             if self._repository.count_task_attempts(session, task_id) >= MAX_TASK_EXECUTIONS:
                 raise ExecutionPolicyError("The single retry limit has been reached")
+            task_record = self._tasks.get_task_in_session(session, task_id)
+            if task_record.status is not TaskStatus.READY or not task_record.acceptance_criteria:
+                raise ExecutionPolicyError("Task policy changed before authorization")
+            if not task_record.description or len(task_record.description.encode("utf-8")) > 8_192:
+                raise ExecutionPolicyError("Task source text is empty or exceeds the allowed size")
+            try:
+                bound_agent_id, bound_model_id, bound_profile_version = self._agents.consume_proposal_in_session(
+                    session,
+                    proposal_id=request.proposal_id,
+                    task_id=task_id,
+                    task_description=task_record.description or "",
+                    task_type=request.scope,
+                    requested_agent_id=request.agent_id,
+                    effective_model_id=health.selected_model,
+                    now=now,
+                )
+            except AgentPolicyError as exc:
+                raise ExecutionPolicyError(str(exc)) from exc
             record = ExecutionRecord(
                 global_execution_id=str(execution_id),
                 authorization_id=str(authorization_id),
@@ -103,7 +125,7 @@ class ExecutionManager:
                 status=ExecutionStatus.AUTHORIZED.value,
                 authorized_by_label=request.operator_label,
                 authorization_confirmed=True,
-                authorized_input_sha256=hashlib.sha256(task.description.encode("utf-8")).hexdigest(),
+                authorized_input_sha256=hashlib.sha256(task_record.description.encode("utf-8")).hexdigest(),
                 authorized_at=now,
                 expires_at=now + AUTHORIZATION_LIFETIME,
                 authorization_consumed_at=None,
@@ -114,6 +136,9 @@ class ExecutionManager:
                 succeeded_event_id=None,
                 provider="ollama",
                 model=health.selected_model,
+                global_agent_id=str(bound_agent_id),
+                global_proposal_id=str(request.proposal_id),
+                agent_profile_version=bound_profile_version,
                 started_at=None,
                 finished_at=None,
                 duration_ms=None,
@@ -129,6 +154,8 @@ class ExecutionManager:
                 {
                     "execution_id": str(execution_id),
                     "global_task_id": str(task_id),
+                    "global_agent_id": str(bound_agent_id),
+                    "proposal_id": str(request.proposal_id),
                     "scope": "TEXT_ONLY",
                     "operator_identity_authenticated": False,
                 },
@@ -160,12 +187,32 @@ class ExecutionManager:
         expected_model: str
         input_text: str
         authorization_content_changed = False
+        current_health = self._adapter.check_health()
+        if current_health.status is not ComponentStatus.AVAILABLE:
+            raise ExecutionPolicyError("Local PI + Ollama is unavailable before execution")
         with database.session() as session:
             record = self._repository.get_execution_for_update(session, execution_id)
             if record is None:
                 raise ExecutionNotFoundError("Execution was not found")
             if record.status != ExecutionStatus.AUTHORIZED.value:
                 raise ExecutionConflictError("Execution is not awaiting its one-time authorization")
+            if (
+                record.global_agent_id is None
+                or record.global_proposal_id is None
+                or record.agent_profile_version is None
+            ):
+                raise ExecutionPolicyError("Execution is not bound to a valid Agent Manager proposal")
+            if current_health.selected_model != record.model:
+                raise ExecutionPolicyError("Effective local model changed after authorization")
+            try:
+                self._agents.validate_execution_in_session(
+                    session,
+                    agent_id=UUID(record.global_agent_id),
+                    expected_model_id=record.model,
+                    expected_profile_version=record.agent_profile_version,
+                )
+            except AgentPolicyError as exc:
+                raise ExecutionPolicyError(str(exc)) from exc
             if self._repository.count_task_attempts(session, UUID(record.global_task_id)) >= MAX_TASK_EXECUTIONS:
                 raise ExecutionPolicyError("The single retry limit has been reached")
             task_record = self._tasks.get_task_in_session(session, UUID(record.global_task_id))
@@ -632,6 +679,8 @@ class ExecutionManager:
             execution_id=UUID(record.global_execution_id),
             authorization_id=UUID(record.authorization_id),
             task_id=UUID(record.global_task_id),
+            agent_id=UUID(record.global_agent_id) if record.global_agent_id else None,
+            proposal_id=UUID(record.global_proposal_id) if record.global_proposal_id else None,
             status=ExecutionStatus(record.status),
             operation_type="TEXT_ONLY",
             provider="ollama",

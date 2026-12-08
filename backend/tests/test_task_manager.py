@@ -461,7 +461,7 @@ def test_task_migration_upgrade_and_downgrade_are_temporary(
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"projects", "tasks", "event_records", "alembic_version"} <= tables
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0006_workspace_context",
+            "0008_agent_execution_proposals",
         )
         task_fk = connection.execute("PRAGMA foreign_key_list(tasks)").fetchall()
         assert any(row[2] == "projects" and row[3] == "global_project_id" for row in task_fk)

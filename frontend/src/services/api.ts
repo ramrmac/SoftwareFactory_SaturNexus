@@ -215,3 +215,108 @@ export async function getTaskWorkspaceContexts(taskId: string): Promise<{
     `/api/v1/tasks/${taskId}/workspace-contexts`,
   )
 }
+
+export type AgentStatus = 'ENABLED' | 'DISABLED'
+
+export type AgentCapability = {
+  capability_code: string
+  description: string
+  available: boolean
+  implemented: boolean
+  executable: boolean
+  updated_at: string
+}
+
+export type AgentProfile = {
+  global_agent_id: string
+  provider_id: string
+  adapter_id: string
+  model_id: string
+  execution_mode: string
+  configuration_version: number
+  is_valid: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type Agent = {
+  global_agent_id: string
+  slug: string
+  name: string
+  description: string
+  agent_type: string
+  provider: string
+  status: AgentStatus
+  created_at: string
+  updated_at: string
+  profile: AgentProfile | null
+  capabilities: AgentCapability[]
+}
+
+export type AgentPage = {
+  items: Agent[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export type AgentCandidateEvaluation = {
+  agent_id: string
+  slug: string
+  name: string
+  selected: boolean
+  reasons: string[]
+}
+
+export type AgentSelectionResponse = {
+  selected: boolean
+  proposal_id: string | null
+  proposal_expires_at: string | null
+  agent_id: string | null
+  slug: string | null
+  name: string | null
+  provider: string | null
+  adapter_id: string | null
+  model_id: string | null
+  profile_version: number | null
+  compatible_capabilities: string[]
+  selection_reason: string
+  discard_reasons: AgentCandidateEvaluation[]
+  authorization_required: true
+  policy_note: string
+}
+
+export async function getAgents(): Promise<AgentPage> {
+  return requestJson<AgentPage>('/api/v1/agents?limit=100')
+}
+
+export async function initializeDefaultAgent(): Promise<Agent> {
+  return requestJson<Agent>('/api/v1/agents/initialize-default', {
+    method: 'POST',
+  })
+}
+
+export async function enableAgent(agentId: string): Promise<Agent> {
+  return requestJson<Agent>(`/api/v1/agents/${agentId}/enable`, {
+    method: 'POST',
+  })
+}
+
+export async function disableAgent(agentId: string): Promise<Agent> {
+  return requestJson<Agent>(`/api/v1/agents/${agentId}/disable`, {
+    method: 'POST',
+  })
+}
+
+export async function selectAgentForRequirements(input: {
+  task_type: string
+  required_capabilities: string[]
+  allowed_provider: string | null
+  execution_mode: string
+  task_id?: string | null
+}): Promise<AgentSelectionResponse> {
+  return requestJson<AgentSelectionResponse>('/api/v1/agents/select', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}

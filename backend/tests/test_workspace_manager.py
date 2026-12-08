@@ -25,6 +25,9 @@ from app.infrastructure.ai.contracts import (
 from app.infrastructure.ai.pi import create_contextual_text_task_prompt
 from app.infrastructure.persistence.database import Database, create_database
 from app.modules.event_system.models import EventRecord
+from app.modules.agent_manager.contracts import AgentSelectionRequest
+from app.modules.agent_manager.selection import AgentSelectionService
+from app.modules.agent_manager.service import AgentManagerService
 from app.modules.execution_manager.contracts import (
     AuthorizationRequest,
     TextExecutionRequest,
@@ -131,6 +134,22 @@ def _ready_task(database: Database):
     )
     task = TaskManager().transition_task(database, task.global_task_id, TaskStatus.READY)
     return project, task
+
+
+def _authorization_request(database: Database, task):
+    agents = AgentManagerService()
+    agents.initialize_default_agent(database)
+    proposal = AgentSelectionService().select_agent(
+        database, AgentSelectionRequest(task_id=task.global_task_id)
+    )
+    assert proposal.selected and proposal.proposal_id is not None
+    return AuthorizationRequest(
+        confirmed=True,
+        scope="TEXT_ONLY",
+        operator_label="local operator",
+        proposal_id=proposal.proposal_id,
+        agent_id=proposal.agent_id,
+    )
 
 
 def _activate_workspace(
@@ -301,11 +320,7 @@ def test_context_for_execution_is_linked_to_human_review_evidence(tmp_path, monk
     authorization = orchestrator.authorize(
         database,
         task.global_task_id,
-        AuthorizationRequest(
-            confirmed=True,
-            scope="TEXT_ONLY",
-            operator_label="local operator",
-        ),
+        _authorization_request(database, task),
     )
     context = orchestrator.create_workspace_context(
         database,
@@ -373,7 +388,7 @@ def test_execution_cannot_use_context_from_another_execution(tmp_path, monkeypat
     first = orchestrator.authorize(
         database,
         task.global_task_id,
-        AuthorizationRequest(confirmed=True, scope="TEXT_ONLY", operator_label="operator"),
+        _authorization_request(database, task),
     )
     context = orchestrator.create_workspace_context(
         database,
@@ -441,7 +456,7 @@ def test_workspace_migration_adds_context_evidence_without_touching_older_schema
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
     assert {"workspaces", "workspace_contexts", "execution_evidence"} <= tables
-    assert version == "0006_workspace_context"
+    assert version == "0008_agent_execution_proposals"
     database.close()
 
 

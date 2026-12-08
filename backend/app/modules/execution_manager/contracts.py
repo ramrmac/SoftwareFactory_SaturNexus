@@ -31,6 +31,8 @@ class AuthorizationRequest(BaseModel):
     confirmed: Literal[True]
     scope: Literal["TEXT_ONLY"]
     operator_label: str = Field(min_length=1, max_length=80)
+    proposal_id: UUID
+    agent_id: UUID | None = None
 
     @field_validator("operator_label")
     @classmethod
@@ -139,6 +141,8 @@ class ExecutionResponse(BaseModel):
     execution_id: UUID
     authorization_id: UUID
     task_id: UUID
+    agent_id: UUID | None
+    proposal_id: UUID | None
     status: ExecutionStatus
     operation_type: Literal["TEXT_ONLY"]
     provider: Literal["ollama"]

@@ -57,6 +57,13 @@ class ExecutionRecord(Base):
     succeeded_event_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     provider: Mapped[str] = mapped_column(String(16), nullable=False, default="ollama")
     model: Mapped[str] = mapped_column(String(128), nullable=False)
+    global_agent_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("agents.global_agent_id", ondelete="RESTRICT"), nullable=True
+    )
+    global_proposal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("agent_proposals.global_proposal_id", ondelete="RESTRICT"), nullable=True
+    )
+    agent_profile_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)

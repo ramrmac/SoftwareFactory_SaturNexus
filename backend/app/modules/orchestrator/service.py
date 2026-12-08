@@ -3,6 +3,9 @@
 from uuid import UUID
 
 from app.infrastructure.persistence.database import Database
+from app.modules.agent_manager.contracts import AgentSelectionRequest, AgentSelectionResponse
+from app.modules.agent_manager.selection import AgentSelectionService
+from app.modules.agent_manager.service import AgentManagerService
 from app.modules.execution_manager.contracts import (
     AuthorizationRequest,
     AuthorizationResponse,
@@ -25,9 +28,21 @@ class Orchestrator:
         self,
         execution_manager: ExecutionManager,
         workspace_manager: WorkspaceManager | None = None,
+        agent_manager: AgentManagerService | None = None,
+        agent_selection: AgentSelectionService | None = None,
     ) -> None:
         self._executions = execution_manager
         self._workspaces = workspace_manager or WorkspaceManager()
+        self._agents = agent_manager or AgentManagerService()
+        self._agent_selection = agent_selection or AgentSelectionService()
+
+    def propose_agent_for_task(
+        self,
+        database: Database,
+        request: AgentSelectionRequest,
+    ) -> AgentSelectionResponse:
+        """Deterministically propose a candidate agent without authorizing execution."""
+        return self._agent_selection.select_agent(database, request)
 
     def authorize(
         self, database: Database, task_id: UUID, request: AuthorizationRequest, *, correlation_id=None

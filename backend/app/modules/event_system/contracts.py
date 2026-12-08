@@ -37,6 +37,12 @@ SUPPORTED_EVENT_TYPES = frozenset(
         "workspace.disabled",
         "workspace.inventory_scanned",
         "workspace.context_created",
+        "agent.registered",
+        "agent.updated",
+        "agent.enabled",
+        "agent.disabled",
+        "agent.profile.updated",
+        "agent.capabilities.updated",
     }
 )
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024

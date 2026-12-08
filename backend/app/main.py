@@ -1,10 +1,12 @@
 """FastAPI application entry point."""
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.security import LocalRequestSecurityMiddleware
+from app.api.routes.agents import router as agents_router
 from app.api.routes.events import router as events_router
 from app.api.routes.executions import router as executions_router
 from app.api.routes.factory import router as factory_router
@@ -45,6 +47,20 @@ async def handle_unexpected_error(_request: Request, _exc: Exception) -> JSONRes
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
+@app.exception_handler(RequestValidationError)
+async def handle_request_validation_error(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Do not echo rejected configuration values from Agent Manager requests."""
+    if request.url.path.startswith(f"{settings.api_v1_prefix}/agents"):
+        errors = [
+            {key: error[key] for key in ("type", "loc", "msg") if key in error}
+            for error in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": errors})
+    return JSONResponse(status_code=422, content={"detail": exc.errors()})
+
+
 app.include_router(health_router, prefix=settings.api_v1_prefix)
 app.include_router(local_ai_router, prefix=settings.api_v1_prefix)
 app.include_router(factory_router, prefix=f"{settings.api_v1_prefix}/factory", tags=["factory"])
@@ -53,3 +69,4 @@ app.include_router(projects_router, prefix=f"{settings.api_v1_prefix}/projects",
 app.include_router(tasks_router, prefix=settings.api_v1_prefix, tags=["tasks"])
 app.include_router(executions_router, prefix=settings.api_v1_prefix, tags=["executions"])
 app.include_router(workspaces_router, prefix=settings.api_v1_prefix, tags=["workspaces"])
+app.include_router(agents_router, prefix=settings.api_v1_prefix, tags=["agents"])

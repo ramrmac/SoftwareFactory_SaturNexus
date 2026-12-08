@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getHealth, type HealthResponse } from '../services/api'
 import { ConnectionStatus } from '../components/ConnectionStatus'
+import { AgentManagerDashboard } from '../components/AgentManagerDashboard'
 import { WorkspaceDashboard } from '../components/WorkspaceDashboard'
 
 type ConnectionState = 'loading' | 'connected' | 'disconnected'
@@ -39,7 +40,7 @@ export function App() {
           <span className="brand-mark" aria-hidden="true">S</span>
           <span>Saturn Nexus</span>
         </a>
-        <span className="phase-label">FOUNDATION 1H</span>
+        <span className="phase-label">FOUNDATION 1I</span>
       </header>
 
       <section className="hero" aria-labelledby="page-title">
@@ -64,11 +65,13 @@ export function App() {
         )}
       </section>
 
+      <AgentManagerDashboard />
+
       <WorkspaceDashboard />
 
       <footer className="footer">
-        <span>Workspace &amp; Context Manager · Solo lectura</span>
-        <span>API · /api/v1/workspaces</span>
+        <span>Agent Manager &amp; Workspace Context · Autonomía controlada</span>
+        <span>API · /api/v1/agents · /api/v1/workspaces</span>
       </footer>
     </main>
   )

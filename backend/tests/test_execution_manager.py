@@ -34,6 +34,9 @@ from app.infrastructure.persistence.database import Database, create_database
 from app.main import app
 from app.modules.event_system.contracts import EventFilter
 from app.modules.event_system.service import EventService
+from app.modules.agent_manager.contracts import AgentSelectionRequest
+from app.modules.agent_manager.selection import AgentSelectionService
+from app.modules.agent_manager.service import AgentManagerService
 from app.modules.execution_manager.contracts import (
     AuthorizationRequest,
     ExecutionStatus,
@@ -129,10 +132,19 @@ def _task(database: Database):
 
 
 def _auth(manager, db, task):
+    agents = AgentManagerService()
+    agents.initialize_default_agent(db)
+    proposal = AgentSelectionService().select_agent(
+        db, AgentSelectionRequest(task_id=task.global_task_id)
+    )
+    proposal_id = proposal.proposal_id or uuid4()
     return manager.authorize(
         db,
         task.global_task_id,
-        AuthorizationRequest(confirmed=True, scope="TEXT_ONLY", operator_label="local requester"),
+        AuthorizationRequest(
+            confirmed=True, scope="TEXT_ONLY", operator_label="local requester",
+            proposal_id=proposal_id,
+        ),
     )
 
 
@@ -163,7 +175,7 @@ def test_authorization_is_explicit_task_scoped_and_creation_does_not_execute(
             AuthorizationRequest(confirmed=False, scope="TEXT_ONLY", operator_label="operator")
         with pytest.raises(ExecutionPolicyError):
             manager.authorize(db, pending_task.global_task_id, AuthorizationRequest(
-                confirmed=True, scope="TEXT_ONLY", operator_label="operator"
+                confirmed=True, scope="TEXT_ONLY", operator_label="operator", proposal_id=uuid4()
             ))
         assert tasks.get_task(db, pending_task.global_task_id).status is TaskStatus.PENDING
         assert _events(db, "execution.authorized") == ()
@@ -275,7 +287,7 @@ def test_one_use_authorization_duplicate_guard_and_single_retry_limit(tmp_path, 
         tasks.transition_task(db, task.global_task_id, TaskStatus.READY)
         with pytest.raises(ExecutionPolicyError):
             manager.authorize(db, task.global_task_id, AuthorizationRequest(
-                confirmed=True, scope="TEXT_ONLY", operator_label="operator"
+                confirmed=True, scope="TEXT_ONLY", operator_label="operator", proposal_id=uuid4()
             ))
     finally:
         db.close()
@@ -499,13 +511,36 @@ def test_api_exposes_only_scoped_flow_and_uses_temporary_database(tmp_path, monk
             headers={"Origin": "http://localhost:5173"},
             client=("127.0.0.1", 49152),
         ) as client:
+            missing_proposal = client.post(
+                f"/api/v1/tasks/{task.global_task_id}/authorize-execution",
+                json={"confirmed": True, "scope": "TEXT_ONLY", "operator_label": "operator"},
+            )
+            assert missing_proposal.status_code == 422
+            initialized = client.post("/api/v1/agents/initialize-default")
+            assert initialized.status_code == 200
+            proposal = client.post(
+                "/api/v1/agents/select",
+                json={
+                    "task_id": str(task.global_task_id),
+                    "task_type": "TEXT_ONLY",
+                    "required_capabilities": ["TEXT_ONLY"],
+                    "execution_mode": "TEXT_ONLY",
+                },
+            )
+            assert proposal.status_code == 200
+            proposal_id = proposal.json()["proposal_id"]
             unauthorized = client.post(
                 f"/api/v1/executions/{uuid4()}/run", json={"confirm_task_text": True}
             )
             assert unauthorized.status_code == 404
             auth = client.post(
                 f"/api/v1/tasks/{task.global_task_id}/authorize-execution",
-                json={"confirmed": True, "scope": "TEXT_ONLY", "operator_label": "operator"},
+                json={
+                    "confirmed": True,
+                    "scope": "TEXT_ONLY",
+                    "operator_label": "operator",
+                    "proposal_id": proposal_id,
+                },
             )
             assert auth.status_code == 201
             execution_id = auth.json()["execution_id"]
