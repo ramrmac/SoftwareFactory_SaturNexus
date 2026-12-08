@@ -11,6 +11,9 @@ TRUSTED_LOCAL_API_AUTHORITIES = frozenset(
         "127.0.0.1:8000",
         "localhost:8000",
         "[::1]:8000",
+        "127.0.0.1:8080",
+        "localhost:8080",
+        "[::1]:8080",
     }
 )
 _TRUSTED_LOCAL_API_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
