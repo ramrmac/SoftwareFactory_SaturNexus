@@ -454,3 +454,83 @@ export async function applyChangeProposal(
     }),
   })
 }
+
+export async function getChangeProposal(changeId: string): Promise<WorkspaceChangeProposal> {
+  return requestJson<WorkspaceChangeProposal>(`/api/v1/change-proposals/${changeId}`)
+}
+
+export type WorkflowStatus =
+  | 'PENDING'
+  | 'AGENT_SELECTED'
+  | 'CONTEXT_READY'
+  | 'RUNNING'
+  | 'PROPOSAL_CREATED'
+  | 'AWAITING_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'APPLYING'
+  | 'APPLIED'
+  | 'FAILED'
+  | 'CANCELLED'
+
+export type DevelopmentWorkflow = {
+  global_workflow_id: string
+  global_project_id: string
+  global_task_id: string
+  global_workspace_id: string
+  global_agent_id: string | null
+  global_agent_proposal_id: string | null
+  global_context_id: string | null
+  global_execution_id: string | null
+  global_change_id: string | null
+  status: WorkflowStatus
+  operator_label: string
+  context_sha256: string | null
+  result_sha256: string | null
+  structured_summary: string | null
+  unresolved_limitations: string[]
+  error_detail: string | null
+  created_at: string
+  updated_at: string
+  completed_at: string | null
+}
+
+export type DevelopmentWorkflowPage = {
+  items: DevelopmentWorkflow[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export async function listProjectDevelopmentWorkflows(
+  projectId: string,
+): Promise<DevelopmentWorkflowPage> {
+  return requestJson<DevelopmentWorkflowPage>(
+    `/api/v1/projects/${projectId}/development-workflows?limit=50`,
+  )
+}
+
+export async function startDevelopmentWorkflow(input: {
+  global_task_id: string
+  global_workspace_id: string
+  context_relative_paths: string[]
+  operator_label: string
+}): Promise<DevelopmentWorkflow> {
+  return requestJson<DevelopmentWorkflow>('/api/v1/development-workflows', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...input,
+      confirm_execution: true,
+    }),
+  })
+}
+
+export async function cancelDevelopmentWorkflow(
+  workflowId: string,
+  reason: string,
+): Promise<DevelopmentWorkflow> {
+  return requestJson<DevelopmentWorkflow>(`/api/v1/development-workflows/${workflowId}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  })
+}

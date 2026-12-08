@@ -25,9 +25,11 @@ from app.infrastructure.ai.ollama import OllamaClient
 from app.infrastructure.ai.pi import (
     PiCli,
     PiRunner,
+    create_development_proposal_prompt,
     create_contextual_text_task_prompt,
     create_read_only_probe_prompt,
     create_text_task_prompt,
+    extract_development_proposal_result,
     extract_probe_summary,
     extract_text_task_result,
 )
@@ -230,7 +232,30 @@ class LocalAiIntegrationService:
             lambda: create_contextual_text_task_prompt(input_text, context_text)
         )
 
-    def _run_text_task_prompt(self, prompt_factory: Callable[[], str]) -> TextTaskResult:
+    def run_development_proposal_task(
+        self,
+        task_title: str,
+        task_description: str,
+        acceptance_criteria: tuple[str, ...],
+        context_text: str,
+    ) -> TextTaskResult:
+        """Execute a bounded local inference with a fixed structured-proposal prompt."""
+        return self._run_text_task_prompt(
+            lambda: create_development_proposal_prompt(
+                task_title,
+                task_description,
+                acceptance_criteria,
+                context_text,
+            ),
+            extractor=extract_development_proposal_result,
+        )
+
+    def _run_text_task_prompt(
+        self,
+        prompt_factory: Callable[[], str],
+        *,
+        extractor: Callable[[str], str] = extract_text_task_result,
+    ) -> TextTaskResult:
         run_id = uuid4()
         started_at = datetime.now(UTC)
         started_clock = monotonic()
@@ -260,7 +285,7 @@ class LocalAiIntegrationService:
             if execution.returncode != 0:
                 raise LocalAiError(LocalAiErrorCode.PI_EXECUTION_ERROR, "PI text task failed")
             try:
-                result_text = extract_text_task_result(execution.stdout)
+                result_text = extractor(execution.stdout)
             except ValueError as exc:
                 raise LocalAiError(LocalAiErrorCode.INVALID_RESPONSE, "PI returned an invalid text result") from exc
             result = TextTaskResult(

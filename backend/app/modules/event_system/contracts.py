@@ -50,6 +50,13 @@ SUPPORTED_EVENT_TYPES = frozenset(
         "workspace.change.applied",
         "workspace.change.failed",
         "workspace.change.stale",
+        "development.workflow.created",
+        "development.workflow.agent_selected",
+        "development.workflow.context_prepared",
+        "development.workflow.started",
+        "development.workflow.proposal_created",
+        "development.workflow.failed",
+        "development.workflow.cancelled",
     }
 )
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024

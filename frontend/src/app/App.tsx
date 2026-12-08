@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getHealth, type HealthResponse } from '../services/api'
 import { ConnectionStatus } from '../components/ConnectionStatus'
 import { AgentManagerDashboard } from '../components/AgentManagerDashboard'
+import { DevelopmentWorkflowDashboard } from '../components/DevelopmentWorkflowDashboard'
 import { WorkspaceChangeDashboard } from '../components/WorkspaceChangeDashboard'
 import { WorkspaceDashboard } from '../components/WorkspaceDashboard'
 
@@ -41,7 +42,7 @@ export function App() {
           <span className="brand-mark" aria-hidden="true">S</span>
           <span>Saturn Nexus</span>
         </a>
-        <span className="phase-label">FOUNDATION 1J</span>
+        <span className="phase-label">FOUNDATION 1K</span>
       </header>
 
       <section className="hero" aria-labelledby="page-title">
@@ -65,6 +66,8 @@ export function App() {
           </p>
         )}
       </section>
+
+      <DevelopmentWorkflowDashboard />
 
       <WorkspaceChangeDashboard />
 

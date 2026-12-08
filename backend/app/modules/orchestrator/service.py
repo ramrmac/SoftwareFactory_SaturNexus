@@ -51,9 +51,21 @@ class Orchestrator:
             database, task_id, request, correlation_id=correlation_id
         )
 
-    def execute(self, database: Database, execution_id: UUID, request: TextExecutionRequest):
+    def execute(
+        self,
+        database: Database,
+        execution_id: UUID,
+        request: TextExecutionRequest,
+        *,
+        development_criteria: tuple[str, ...] | None = None,
+    ):
         if request.workspace_context_id is None:
-            return self._executions.execute(database, execution_id, request)
+            return self._executions.execute(
+                database,
+                execution_id,
+                request,
+                development_criteria=development_criteria,
+            )
         context = self._workspaces.get_context_for_execution(
             database,
             request.workspace_context_id,
@@ -64,6 +76,7 @@ class Orchestrator:
             execution_id,
             request,
             workspace_context=context,
+            development_criteria=development_criteria,
         )
 
     def create_workspace_context(

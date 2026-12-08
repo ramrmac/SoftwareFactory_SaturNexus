@@ -180,6 +180,7 @@ class ExecutionManager:
         request: TextExecutionRequest,
         *,
         workspace_context: WorkspaceContextResponse | None = None,
+        development_criteria: tuple[str, ...] | None = None,
     ) -> ExecutionResponse:
         now = datetime.now(UTC)
         operation_id: UUID
@@ -286,7 +287,22 @@ class ExecutionManager:
             raise ExecutionConflictError("Task text changed after authorization; request a new authorization")
 
         try:
-            if workspace_context is None:
+            if development_criteria is not None:
+                context_text = (
+                    "\n\n".join(
+                        f"FILE: {item.relative_path}\n{item.content}"
+                        for item in workspace_context.files
+                    )
+                    if workspace_context is not None
+                    else ""
+                )
+                result = self._adapter.run_development_proposal_task(
+                    task_record.title,
+                    input_text,
+                    development_criteria,
+                    context_text,
+                )
+            elif workspace_context is None:
                 result = self._adapter.run_text_task(input_text)
             else:
                 context_text = "\n\n".join(

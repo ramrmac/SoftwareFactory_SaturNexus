@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.security import LocalRequestSecurityMiddleware
 from app.api.routes.agents import router as agents_router
+from app.api.routes.development_workflows import router as development_workflows_router
 from app.api.routes.events import router as events_router
 from app.api.routes.executions import router as executions_router
 from app.api.routes.factory import router as factory_router
@@ -72,3 +73,4 @@ app.include_router(executions_router, prefix=settings.api_v1_prefix, tags=["exec
 app.include_router(workspaces_router, prefix=settings.api_v1_prefix, tags=["workspaces"])
 app.include_router(workspace_changes_router, prefix=settings.api_v1_prefix, tags=["workspace-changes"])
 app.include_router(agents_router, prefix=settings.api_v1_prefix, tags=["agents"])
+app.include_router(development_workflows_router, prefix=settings.api_v1_prefix, tags=["development-workflows"])
