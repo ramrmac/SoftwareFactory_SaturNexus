@@ -46,6 +46,12 @@ permaneció intacto.
 No se usaron expresiones regulares para extraer JSON, `eval()`,
 `ast.literal_eval()`, extracción de `{...}` ni reparación silenciosa.
 
+El límite corresponde a la constante `MAX_RESULT_BYTES`, definida en
+`backend/app/modules/execution_manager/contracts.py`, con valor `16,000`.
+Es un límite de bytes UTF-8 sobre la respuesta completa y se utiliza en
+`backend/app/modules/development_workflow/service.py` antes de procesar el
+contenido. No corresponde al límite de contenido de archivo de `256 KiB`.
+
 ## D. Pruebas
 
 La matriz focalizada pasó individualmente mediante

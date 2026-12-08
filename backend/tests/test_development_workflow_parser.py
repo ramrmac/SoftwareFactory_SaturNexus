@@ -56,6 +56,40 @@ def test_parser_accepts_outer_whitespace() -> None:
 
 
 @pytest.mark.parametrize(
+    ("case", "paths"),
+    [
+        ("valid relative path", ["src/example.py"]),
+        ("parent traversal", ["../escape.py"]),
+        ("nested traversal", ["folder/../../escape.py"]),
+        ("POSIX absolute path", ["/tmp/escape.py"]),
+        ("Windows absolute path", [r"C:\\temp\\escape.py"]),
+        ("alternate separators with traversal", [r"folder\\..\\..\\escape.py"]),
+        ("empty path", [""]),
+        ("duplicate path", ["src/example.py", r"src\\example.py"]),
+    ],
+)
+def test_parser_explicitly_validates_operation_paths(case: str, paths: list[str]) -> None:
+    operations = [
+        {
+            "operation_type": "CREATE",
+            "relative_path": path,
+            "proposed_content": "print('hello')\n",
+            "justification": "Satisfies the greeting criterion.",
+            "related_criteria": ["greeting exists"],
+        }
+        for path in paths
+    ]
+    raw = _encoded_payload(operations=operations)
+
+    if case == "valid relative path":
+        result = DevelopmentWorkflowService._parse_structured_output(raw)
+        assert result.operations[0].relative_path == "src/example.py"
+    else:
+        with pytest.raises(WorkflowValidationError):
+            DevelopmentWorkflowService._parse_structured_output(raw)
+
+
+@pytest.mark.parametrize(
     ("case", "raw"),
     [
         ("malformed JSON", '{"solution_summary":'),
