@@ -320,3 +320,137 @@ export async function selectAgentForRequirements(input: {
     body: JSON.stringify(input),
   })
 }
+
+export type ChangeOperationType = 'CREATE' | 'UPDATE'
+
+export type ChangeProposalStatus =
+  | 'PENDING_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'APPLYING'
+  | 'APPLIED'
+  | 'FAILED'
+  | 'STALE'
+
+export type ChangeReviewDecision = 'APPROVE' | 'REJECT'
+
+export type ChangeOperation = {
+  operation_order: number
+  operation_type: ChangeOperationType
+  relative_path: string
+  original_sha256: string | null
+  proposed_sha256: string
+  applied_sha256: string | null
+  original_size_bytes: number | null
+  proposed_size_bytes: number
+}
+
+export type ChangeReview = {
+  decision: ChangeReviewDecision
+  reviewer_label: string
+  reviewed_proposal_sha256: string
+  note: string | null
+  reviewed_at: string
+}
+
+export type WorkspaceChangeProposal = {
+  global_change_id: string
+  global_project_id: string
+  global_workspace_id: string
+  title: string
+  summary: string
+  status: ChangeProposalStatus
+  proposal_sha256: string
+  total_files: number
+  total_proposed_bytes: number
+  error_detail: string | null
+  recovery_status: string | null
+  created_at: string
+  updated_at: string
+  applied_at: string | null
+  operations: ChangeOperation[]
+  review: ChangeReview | null
+}
+
+export type WorkspaceChangeProposalPage = {
+  items: WorkspaceChangeProposal[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export type WorkspaceChangeDiff = {
+  global_change_id: string
+  proposal_sha256: string
+  items: {
+    operation_order: number
+    operation_type: ChangeOperationType
+    relative_path: string
+    original_sha256: string | null
+    proposed_sha256: string
+    diff_text: string
+  }[]
+}
+
+export async function listWorkspaceChangeProposals(
+  workspaceId: string,
+): Promise<WorkspaceChangeProposalPage> {
+  return requestJson<WorkspaceChangeProposalPage>(
+    `/api/v1/workspaces/${workspaceId}/change-proposals?limit=50`,
+  )
+}
+
+export async function createWorkspaceChangeProposal(
+  workspaceId: string,
+  input: {
+    global_project_id: string
+    global_workspace_id: string
+    title: string
+    summary: string
+    operations: {
+      operation_type: ChangeOperationType
+      relative_path: string
+      proposed_content: string
+    }[]
+  },
+): Promise<WorkspaceChangeProposal> {
+  return requestJson<WorkspaceChangeProposal>(
+    `/api/v1/workspaces/${workspaceId}/change-proposals`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  )
+}
+
+export async function getChangeProposalDiff(changeId: string): Promise<WorkspaceChangeDiff> {
+  return requestJson<WorkspaceChangeDiff>(`/api/v1/change-proposals/${changeId}/diff`)
+}
+
+export async function reviewChangeProposal(
+  changeId: string,
+  input: {
+    decision: ChangeReviewDecision
+    reviewer_label: string
+    reviewed_proposal_sha256: string
+    note: string | null
+  },
+): Promise<WorkspaceChangeProposal> {
+  return requestJson<WorkspaceChangeProposal>(`/api/v1/change-proposals/${changeId}/review`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function applyChangeProposal(
+  changeId: string,
+  expectedProposalSha256: string,
+): Promise<WorkspaceChangeProposal> {
+  return requestJson<WorkspaceChangeProposal>(`/api/v1/change-proposals/${changeId}/apply`, {
+    method: 'POST',
+    body: JSON.stringify({
+      confirm_apply: true,
+      expected_proposal_sha256: expectedProposalSha256,
+    }),
+  })
+}

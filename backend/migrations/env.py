@@ -37,6 +37,11 @@ from app.modules.agent_manager.models import (  # noqa: E402,F401
     AgentRecord,
     AgentProposalRecord,
 )
+from app.modules.workspace_change_manager.models import (  # noqa: E402,F401
+    WorkspaceChangeOperationRecord,
+    WorkspaceChangeProposalRecord,
+    WorkspaceChangeReviewRecord,
+)
 
 config = context.config
 if config.config_file_name is not None:

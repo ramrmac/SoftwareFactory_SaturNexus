@@ -14,6 +14,7 @@ from app.api.routes.health import router as health_router
 from app.api.routes.local_ai import router as local_ai_router
 from app.api.routes.projects import router as projects_router
 from app.api.routes.tasks import router as tasks_router
+from app.api.routes.workspace_changes import router as workspace_changes_router
 from app.api.routes.workspaces import router as workspaces_router
 from app.core.config import get_settings
 
@@ -69,4 +70,5 @@ app.include_router(projects_router, prefix=f"{settings.api_v1_prefix}/projects",
 app.include_router(tasks_router, prefix=settings.api_v1_prefix, tags=["tasks"])
 app.include_router(executions_router, prefix=settings.api_v1_prefix, tags=["executions"])
 app.include_router(workspaces_router, prefix=settings.api_v1_prefix, tags=["workspaces"])
+app.include_router(workspace_changes_router, prefix=settings.api_v1_prefix, tags=["workspace-changes"])
 app.include_router(agents_router, prefix=settings.api_v1_prefix, tags=["agents"])

@@ -43,6 +43,13 @@ SUPPORTED_EVENT_TYPES = frozenset(
         "agent.disabled",
         "agent.profile.updated",
         "agent.capabilities.updated",
+        "workspace.change.proposed",
+        "workspace.change.approved",
+        "workspace.change.rejected",
+        "workspace.change.applying",
+        "workspace.change.applied",
+        "workspace.change.failed",
+        "workspace.change.stale",
     }
 )
 MAX_EVENT_PAYLOAD_BYTES = 64 * 1024

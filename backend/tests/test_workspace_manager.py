@@ -456,7 +456,7 @@ def test_workspace_migration_adds_context_evidence_without_touching_older_schema
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
     assert {"workspaces", "workspace_contexts", "execution_evidence"} <= tables
-    assert version == "0008_agent_execution_proposals"
+    assert version == "0009_workspace_change_manager"
     database.close()
 
 
