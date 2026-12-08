@@ -25,7 +25,7 @@ def _client(*, origin: str | None = LOCAL_ORIGIN) -> TestClient:
 
 def test_loopback_host_and_dashboard_origin_allow_health_requests() -> None:
     with _client() as client:
-        assert client.get("/api/v1/health").status_code == 200
+        assert client.get("/api/v1/health").status_code == 503
         response = client.options(
             "/api/v1/projects",
             headers={
@@ -101,7 +101,7 @@ def test_all_mutating_methods_require_origin(method: str) -> None:
 def test_get_without_origin_remains_available_to_local_dashboard_clients() -> None:
     with _client(origin=None) as client:
         response = client.get("/api/v1/health")
-    assert response.status_code == 200
+    assert response.status_code == 503
 
 
 @pytest.mark.parametrize(

@@ -358,7 +358,7 @@ def test_identity_events_api_and_health_do_not_create_database(
         client=("127.0.0.1", 49152),
     )
     try:
-        assert client.get("/api/v1/health").status_code == 200
+        assert client.get("/api/v1/health").status_code == 503
         assert client.get("/api/v1/factory").status_code == 503
         assert client.get("/api/v1/events").status_code == 503
         assert not missing_path.exists()

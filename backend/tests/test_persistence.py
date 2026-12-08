@@ -14,9 +14,9 @@ from sqlalchemy import text
 
 from app.core.config import PROJECT_ROOT
 from app.infrastructure.persistence.backup import create_backup, restore_backup, verify_integrity
-from app.infrastructure.persistence.database import create_database
+from app.infrastructure.persistence.database import create_database, open_existing_database
 from app.infrastructure.persistence.engine import resolve_database_path
-from app.infrastructure.persistence.exceptions import BackupError, RestoreError
+from app.infrastructure.persistence.exceptions import BackupError, DatabaseNotFoundError, RestoreError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ALEMBIC_INI = BACKEND_ROOT / "alembic.ini"
@@ -78,6 +78,15 @@ def test_database_creation_and_connection_are_explicit(tmp_path: Path) -> None:
             assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar_one() == 5_000
     finally:
         database.close()
+
+
+def test_open_existing_database_rejects_missing_file_without_creating_it(tmp_path: Path) -> None:
+    database_path = tmp_path / "missing.sqlite3"
+
+    with pytest.raises(DatabaseNotFoundError):
+        open_existing_database(database_path)
+
+    assert not database_path.exists()
 
 
 def test_session_scope_commits_rolls_back_and_closes(tmp_path: Path) -> None:
@@ -164,6 +173,27 @@ def test_initial_alembic_migration_up_and_down_use_temp_database(
             assert connection.execute("SELECT version_num FROM alembic_version").fetchall() == []
     finally:
         get_settings.cache_clear()
+
+
+def test_alembic_head_is_task_workspace_association_on_temp_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_path = tmp_path / "head.sqlite3"
+    monkeypatch.setenv("SATURN_DATABASE_PATH", str(database_path))
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    config = Config(str(ALEMBIC_INI))
+    command.upgrade(config, "head")
+    with closing(sqlite3.connect(database_path)) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            "0011_task_workspace_association",
+        )
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(tasks)").fetchall()
+        }
+        assert "global_workspace_id" in columns
+    get_settings.cache_clear()
 
 
 def test_integrity_check_accepts_sqlite_database_and_rejects_corruption(

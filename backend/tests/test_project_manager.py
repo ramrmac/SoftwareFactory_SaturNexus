@@ -390,7 +390,7 @@ def test_project_queries_do_not_create_missing_database(
     try:
         assert client.get("/api/v1/projects").status_code == 503
         assert client.get(f"/api/v1/projects/{uuid4()}").status_code == 503
-        assert client.get("/api/v1/health").status_code == 200
+        assert client.get("/api/v1/health").status_code == 503
         assert not missing_database.exists()
     finally:
         get_settings.cache_clear()

@@ -1,5 +1,8 @@
 """FastAPI application entry point."""
 
+from contextlib import asynccontextmanager
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +21,29 @@ from app.api.routes.tasks import router as tasks_router
 from app.api.routes.workspace_changes import router as workspace_changes_router
 from app.api.routes.workspaces import router as workspaces_router
 from app.core.config import get_settings
+from app.infrastructure.persistence.database import open_existing_database
+from app.infrastructure.persistence.exceptions import DatabaseConnectionError
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Own one existing database connection for the application lifetime."""
+    database = None
+    try:
+        database = open_existing_database()
+    except DatabaseConnectionError as exc:
+        application.state.persistence_error = exc
+        logger.error("Factory persistence is unavailable during startup", exc_info=exc)
+    application.state.database = database
+    try:
+        yield
+    finally:
+        application.state.database = None
+        application.state.persistence_error = None
+        if database is not None:
+            database.close()
 
 settings = get_settings()
 is_development = settings.environment.lower() == "development"
@@ -28,6 +54,7 @@ app = FastAPI(
     docs_url="/docs" if is_development else None,
     redoc_url="/redoc" if is_development else None,
     openapi_url="/openapi.json" if is_development else None,
+    lifespan=lifespan,
 )
 
 app.add_middleware(
