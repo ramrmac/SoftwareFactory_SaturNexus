@@ -118,11 +118,25 @@ def _database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Database:
 
 def _ready_task(database: Database):
     project = ProjectManager().create_project(database, ProjectCreate(name="Workspace Test"))
+    root = Path(database.path).parent / f"workspace-context-{uuid4()}"
+    root.mkdir(parents=True, exist_ok=True)
+    workspaces = WorkspaceManager()
+    workspace = workspaces.register_workspace(
+        database,
+        WorkspaceCreate(
+            global_project_id=project.global_project_id,
+            declared_path=str(root),
+            confirm_registration=True,
+        ),
+    )
+    workspaces.validate_workspace(database, workspace.global_workspace_id)
+    workspace = workspaces.enable_workspace(database, workspace.global_workspace_id).workspace
     task = TaskManager().create_task(
         database,
         project.global_project_id,
         TaskCreate(
             title="Summarize selected source",
+            workspace_id=workspace.global_workspace_id,
             description="Summarize the explicitly selected project source.",
             acceptance_criteria=[
                 AcceptanceCriterion(
@@ -456,7 +470,7 @@ def test_workspace_migration_adds_context_evidence_without_touching_older_schema
         )
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
     assert {"workspaces", "workspace_contexts", "execution_evidence"} <= tables
-    assert version == "0010_development_workflow"
+    assert version == "0011_task_workspace_association"
     database.close()
 
 

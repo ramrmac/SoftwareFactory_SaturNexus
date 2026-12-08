@@ -58,6 +58,7 @@ from app.modules.workspace_change_manager.contracts import (
     WorkspaceChangeApplyRequest,
     WorkspaceChangeReviewRequest,
 )
+from app.modules.workspace_change_manager.exceptions import WorkspaceChangeConflictError
 from app.modules.workspace_change_manager.service import WorkspaceChangeManager
 from app.modules.workspace_manager.contracts import WorkspaceCreate
 from app.modules.workspace_manager.service import WorkspaceManager
@@ -125,23 +126,6 @@ def _setup_ready_environment(db: Database, ws_root: Path):
 
     AgentManagerService().initialize_default_agent(db, model_id="qwen3.5:4b")
     project = ProjectManager().create_project(db, ProjectCreate(name="Workflow Project"))
-    tasks = TaskManager()
-    task = tasks.create_task(
-        db,
-        project.global_project_id,
-        TaskCreate(
-            title="Add greeting helper",
-            description="Create greeting.txt with a polite greeting based on README.md.",
-            acceptance_criteria=[
-                AcceptanceCriterion(
-                    criterion_id="ac-1",
-                    description="greeting.txt exists with a clear greeting",
-                )
-            ],
-        ),
-    )
-    tasks.transition_task(db, task.global_task_id, TaskStatus.READY)
-
     workspaces = WorkspaceManager()
     ws = workspaces.register_workspace(
         db,
@@ -153,6 +137,23 @@ def _setup_ready_environment(db: Database, ws_root: Path):
     )
     workspaces.validate_workspace(db, ws.global_workspace_id)
     workspaces.enable_workspace(db, ws.global_workspace_id)
+    tasks = TaskManager()
+    task = tasks.create_task(
+        db,
+        project.global_project_id,
+        TaskCreate(
+            title="Add greeting helper",
+            workspace_id=ws.global_workspace_id,
+            description="Create greeting.txt with a polite greeting based on README.md.",
+            acceptance_criteria=[
+                AcceptanceCriterion(
+                    criterion_id="ac-1",
+                    description="greeting.txt exists with a clear greeting",
+                )
+            ],
+        ),
+    )
+    tasks.transition_task(db, task.global_task_id, TaskStatus.READY)
     return project, task, ws
 
 
@@ -251,6 +252,33 @@ def test_full_workflow_propose_review_apply_no_direct_write_and_events(
         proposal = changes.get_proposal(db, wf.global_change_id)
         assert proposal.status is ChangeProposalStatus.PENDING_REVIEW
 
+        persisted = workflows.get_workflow(db, wf.global_workflow_id)
+        assert persisted.global_change_id == proposal.global_change_id == wf.global_change_id
+        assert persisted.global_agent_proposal_id == wf.global_agent_proposal_id
+
+        app.dependency_overrides[get_existing_database] = lambda: db
+        with TestClient(
+            app,
+            base_url=f"http://{LOCAL_HOST}",
+            headers={"Accept": "application/json", "Origin": LOCAL_ORIGIN},
+            client=("127.0.0.1", 49152),
+        ) as client:
+            loaded = client.get(f"/api/v1/development-workflows/{wf.global_workflow_id}")
+            assert loaded.status_code == 200
+            assert loaded.json()["global_change_id"] == str(proposal.global_change_id)
+            assert loaded.json()["global_agent_proposal_id"] == str(wf.global_agent_proposal_id)
+
+        with pytest.raises(WorkspaceChangeConflictError, match="SHA-256"):
+            changes.review_proposal(
+                db,
+                proposal.global_change_id,
+                WorkspaceChangeReviewRequest(
+                    decision=ChangeReviewDecision.APPROVE,
+                    reviewer_label="operator",
+                    reviewed_proposal_sha256="0" * 64,
+                ),
+            )
+
         # Approve and apply exclusively through Workspace Change Manager
         changes.review_proposal(
             db,
@@ -300,6 +328,7 @@ def test_full_workflow_propose_review_apply_no_direct_write_and_events(
                 "development.workflow.proposal_created",
             } <= ev_types
     finally:
+        app.dependency_overrides.clear()
         db.close()
 
 
@@ -489,4 +518,5 @@ def test_real_pi_ollama_end_to_end_workflow_leaves_proposal_pending(
             "REAL_1K_E2E_DIRECT_WRITE=false TEMPORARY_RESOURCES_CLEANED=true"
         )
     finally:
+        app.dependency_overrides.clear()
         db.close()

@@ -57,6 +57,8 @@ from app.modules.project_manager.contracts import ProjectCreate
 from app.modules.project_manager.service import ProjectManager
 from app.modules.task_manager.contracts import AcceptanceCriterion, TaskCreate, TaskStatus, TaskUpdate
 from app.modules.task_manager.service import TaskManager
+from app.modules.workspace_manager.contracts import WorkspaceCreate
+from app.modules.workspace_manager.service import WorkspaceManager
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,12 +117,26 @@ def _database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Database:
 
 def _task(database: Database):
     project = ProjectManager().create_project(database, ProjectCreate(name="Execution Test"))
+    root = Path(database.path).parent / f"execution-workspace-{uuid4()}"
+    root.mkdir(parents=True, exist_ok=True)
+    workspaces = WorkspaceManager()
+    workspace = workspaces.register_workspace(
+        database,
+        WorkspaceCreate(
+            global_project_id=project.global_project_id,
+            declared_path=str(root),
+            confirm_registration=True,
+        ),
+    )
+    workspaces.validate_workspace(database, workspace.global_workspace_id)
+    workspace = workspaces.enable_workspace(database, workspace.global_workspace_id).workspace
     tasks = TaskManager()
     task = tasks.create_task(
         database,
         project.global_project_id,
         TaskCreate(
             title="Summarize provided text",
+            workspace_id=workspace.global_workspace_id,
             description="Explicit task source text for a concise summary.",
             acceptance_criteria=[
                 AcceptanceCriterion(criterion_id="summary", description="A concise summary is produced")
@@ -164,9 +180,13 @@ def test_authorization_is_explicit_task_scoped_and_creation_does_not_execute(
         pending_task = tasks.create_task(
             db,
             task.global_project_id,
-            TaskCreate(title="Not yet ready", acceptance_criteria=[
-                AcceptanceCriterion(criterion_id="ready", description="Ready")
-            ]),
+            TaskCreate(
+                title="Not yet ready",
+                workspace_id=task.global_workspace_id,
+                acceptance_criteria=[
+                    AcceptanceCriterion(criterion_id="ready", description="Ready")
+                ],
+            ),
         )
         adapter = FakeAdapter()
         manager = ExecutionManager(adapter)
@@ -353,8 +373,22 @@ def test_policy_requires_user_text_in_task_description(tmp_path, monkeypatch):
     try:
         project = ProjectManager().create_project(db, ProjectCreate(name="No text"))
         tasks = TaskManager()
+        workspace_root = tmp_path / "no-text-workspace"
+        workspace_root.mkdir(parents=True, exist_ok=True)
+        workspaces = WorkspaceManager()
+        workspace = workspaces.register_workspace(
+            db,
+            WorkspaceCreate(
+                global_project_id=project.global_project_id,
+                declared_path=str(workspace_root),
+                confirm_registration=True,
+            ),
+        )
+        workspaces.validate_workspace(db, workspace.global_workspace_id)
+        workspace = workspaces.enable_workspace(db, workspace.global_workspace_id).workspace
         task = tasks.create_task(db, project.global_project_id, TaskCreate(
             title="Missing source",
+            workspace_id=workspace.global_workspace_id,
             acceptance_criteria=[AcceptanceCriterion(criterion_id="done", description="Done")],
         ))
         tasks.transition_task(db, task.global_task_id, TaskStatus.READY)

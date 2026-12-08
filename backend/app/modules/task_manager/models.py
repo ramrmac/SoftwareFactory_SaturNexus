@@ -54,6 +54,11 @@ class TaskRecord(Base):
         ForeignKey("projects.global_project_id", ondelete="RESTRICT"),
         nullable=False,
     )
+    global_workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.global_workspace_id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[TaskStatus] = mapped_column(

@@ -70,11 +70,13 @@ class TaskManager:
         causation_id: UUID | None = None,
     ) -> TaskResponse:
         self._require_active_project(database, global_project_id)
+        self._require_task_workspace(database, global_project_id, task.workspace_id)
         now = datetime.now(UTC)
         criteria = [criterion.model_dump(mode="json") for criterion in task.acceptance_criteria]
         record = TaskRecord(
             global_task_id=str(uuid4()),
             global_project_id=str(global_project_id),
+            global_workspace_id=str(task.workspace_id),
             title=task.title,
             description=task.description,
             status=TaskStatus.PENDING,
@@ -99,6 +101,7 @@ class TaskManager:
                     {
                         "global_task_id": record.global_task_id,
                         "global_project_id": record.global_project_id,
+                        "global_workspace_id": record.global_workspace_id,
                         "status": record.status.value,
                         "priority": record.priority.value,
                     },
@@ -320,6 +323,29 @@ class TaskManager:
         if project.status is ProjectStatus.ARCHIVED:
             raise TaskConflictError("Tasks cannot be created in an archived project")
         return project
+
+    @staticmethod
+    def _require_task_workspace(
+        database: Database,
+        global_project_id: UUID,
+        workspace_id: UUID,
+    ) -> None:
+        # Import lazily because Workspace Manager uses Task Manager for context reads.
+        from app.modules.workspace_manager.contracts import WorkspaceValidationStatus
+        from app.modules.workspace_manager.exceptions import WorkspaceNotFoundError
+        from app.modules.workspace_manager.service import WorkspaceManager
+
+        try:
+            workspace = WorkspaceManager().get_workspace(database, workspace_id)
+        except WorkspaceNotFoundError as exc:
+            raise TaskValidationError("Workspace was not found") from exc
+        if workspace.global_project_id != global_project_id:
+            raise TaskValidationError("Workspace must belong to the task project")
+        if (
+            workspace.validation_status is not WorkspaceValidationStatus.VALID
+            or not workspace.enabled
+        ):
+            raise TaskValidationError("Workspace must be validated and enabled")
 
     def _get_required(self, session: Session, global_task_id: UUID) -> TaskRecord:
         record = self._repository.get(session, global_task_id)

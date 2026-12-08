@@ -40,6 +40,8 @@ from app.modules.task_manager.exceptions import (
 )
 from app.modules.task_manager.models import TaskRecord
 from app.modules.task_manager.service import ALLOWED_TRANSITIONS, TaskManager
+from app.modules.workspace_manager.contracts import WorkspaceCreate
+from app.modules.workspace_manager.service import WorkspaceManager
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ALEMBIC_INI = BACKEND_ROOT / "alembic.ini"
@@ -57,6 +59,22 @@ def _project(database: Database, *, name: str = "Task Project"):
     return ProjectManager().create_project(database, ProjectCreate(name=name))
 
 
+def _workspace(database: Database, project_id):
+    root = Path(database.path).parent / f"task-workspace-{uuid4()}"
+    root.mkdir(parents=True, exist_ok=True)
+    manager = WorkspaceManager()
+    workspace = manager.register_workspace(
+        database,
+        WorkspaceCreate(
+            global_project_id=project_id,
+            declared_path=str(root),
+            confirm_registration=True,
+        ),
+    )
+    manager.validate_workspace(database, workspace.global_workspace_id)
+    return manager.enable_workspace(database, workspace.global_workspace_id).workspace
+
+
 def _task(
     manager: TaskManager,
     database: Database,
@@ -70,10 +88,15 @@ def _task(
         if criteria
         else []
     )
+    workspace = _workspace(database, project_id)
     return manager.create_task(
         database,
         project_id,
-        TaskCreate(title=title, acceptance_criteria=acceptance_criteria),
+        TaskCreate(
+            title=title,
+            workspace_id=workspace.global_workspace_id,
+            acceptance_criteria=acceptance_criteria,
+        ),
     )
 
 
@@ -143,11 +166,18 @@ def test_tasks_reject_missing_or_archived_projects(
     manager = TaskManager()
     try:
         with pytest.raises(TaskProjectNotFoundError):
-            manager.create_task(database, uuid4(), TaskCreate(title="Orphan"))
+            manager.create_task(
+                database, uuid4(), TaskCreate(title="Orphan", workspace_id=uuid4())
+            )
         project = _project(database)
+        workspace = _workspace(database, project.global_project_id)
         ProjectManager().archive_project(database, project.global_project_id)
         with pytest.raises(TaskConflictError, match="archived"):
-            manager.create_task(database, project.global_project_id, TaskCreate(title="Rejected"))
+            manager.create_task(
+                database,
+                project.global_project_id,
+                TaskCreate(title="Rejected", workspace_id=workspace.global_workspace_id),
+            )
     finally:
         database.close()
 
@@ -343,7 +373,12 @@ def test_task_events_are_atomic_and_failed_event_rolls_back_task(
     try:
         with pytest.raises(RuntimeError, match="injected task event failure"):
             TaskManager(event_service=FailingEventService()).create_task(
-                database, project.global_project_id, TaskCreate(title="Creation rollback")
+                database,
+                project.global_project_id,
+                TaskCreate(
+                    title="Creation rollback",
+                    workspace_id=_workspace(database, project.global_project_id).global_workspace_id,
+                ),
             )
         with database.session() as session:
             assert session.scalars(select(TaskRecord)).all() == []
@@ -406,7 +441,11 @@ def test_queries_filter_by_status_priority_and_paginate(
         second = manager.create_task(
             database,
             project.global_project_id,
-            TaskCreate(title="Second", priority=TaskPriority.P0),
+            TaskCreate(
+                title="Second",
+                priority=TaskPriority.P0,
+                workspace_id=_workspace(database, project.global_project_id).global_workspace_id,
+            ),
         )
         manager.transition_task(database, first.global_task_id, TaskStatus.READY)
         page = manager.list_project_tasks(
@@ -461,10 +500,11 @@ def test_task_migration_upgrade_and_downgrade_are_temporary(
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"projects", "tasks", "event_records", "alembic_version"} <= tables
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0010_development_workflow",
+            "0011_task_workspace_association",
         )
         task_fk = connection.execute("PRAGMA foreign_key_list(tasks)").fetchall()
         assert any(row[2] == "projects" and row[3] == "global_project_id" for row in task_fk)
+        assert any(row[2] == "workspaces" and row[3] == "global_workspace_id" for row in task_fk)
 
     config = Config(str(ALEMBIC_INI))
     command.downgrade(config, "0003_project_registry")
@@ -482,6 +522,7 @@ def test_task_api_lifecycle_and_previous_foundation_routes(
 ) -> None:
     database = _database(tmp_path / "task-api.sqlite3", monkeypatch)
     project = _project(database)
+    workspace = _workspace(database, project.global_project_id)
     app.dependency_overrides[get_existing_database] = lambda: database
     client = TestClient(
         app,
@@ -494,6 +535,7 @@ def test_task_api_lifecycle_and_previous_foundation_routes(
             f"/api/v1/projects/{project.global_project_id}/tasks",
             json={
                 "title": "API task",
+                "workspace_id": str(workspace.global_workspace_id),
                 "acceptance_criteria": [{"criterion_id": "done", "description": "Done"}],
             },
         )

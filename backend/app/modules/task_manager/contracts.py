@@ -71,6 +71,7 @@ class TaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     title: str = Field(min_length=1, max_length=MAX_TASK_TITLE_LENGTH)
+    workspace_id: UUID
     description: str | None = Field(default=None, max_length=MAX_TASK_DESCRIPTION_LENGTH)
     priority: TaskPriority = TaskPriority.P2
     due_at: datetime | None = None
@@ -203,6 +204,7 @@ class TaskResponse(BaseModel):
 
     global_task_id: UUID
     global_project_id: UUID
+    global_workspace_id: UUID
     title: str
     description: str | None
     status: TaskStatus

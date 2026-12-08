@@ -61,6 +61,8 @@ from app.modules.task_manager.contracts import (
     TaskUpdate,
 )
 from app.modules.task_manager.service import TaskManager
+from app.modules.workspace_manager.contracts import WorkspaceCreate
+from app.modules.workspace_manager.service import WorkspaceManager
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ALEMBIC_INI = BACKEND_ROOT / "alembic.ini"
@@ -115,6 +117,22 @@ def _migrated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Database:
     get_settings.cache_clear()
     command.upgrade(_alembic_config(db_path), "head")
     return create_database(db_path)
+
+
+def _workspace(db: Database, project_id):
+    root = Path(db.path).parent / f"agent-workspace-{uuid4()}"
+    root.mkdir(parents=True, exist_ok=True)
+    manager = WorkspaceManager()
+    workspace = manager.register_workspace(
+        db,
+        WorkspaceCreate(
+            global_project_id=project_id,
+            declared_path=str(root),
+            confirm_registration=True,
+        ),
+    )
+    manager.validate_workspace(db, workspace.global_workspace_id)
+    return manager.enable_workspace(db, workspace.global_workspace_id).workspace
 
 
 def _api_client(database: Database, *, origin: str | None = LOCAL_ORIGIN) -> TestClient:
@@ -391,10 +409,12 @@ def test_proposal_is_task_bound_single_use_and_revalidated_before_execution(
     try:
         agent = agents.initialize_default_agent(db)
         project = projects.create_project(db, ProjectCreate(name="Proposal Binding"))
+        workspace = _workspace(db, project.global_project_id)
         task = tasks.create_task(
             db, project.global_project_id,
             TaskCreate(
                 title="Summarize", description="Source text",
+                workspace_id=workspace.global_workspace_id,
                 acceptance_criteria=[AcceptanceCriterion(criterion_id="summary", description="Summary")],
             ),
         )
@@ -408,6 +428,7 @@ def test_proposal_is_task_bound_single_use_and_revalidated_before_execution(
             db, project.global_project_id,
             TaskCreate(
                 title="Other", description="Different source",
+                workspace_id=workspace.global_workspace_id,
                 acceptance_criteria=[AcceptanceCriterion(criterion_id="summary", description="Summary")],
             ),
         )
@@ -507,10 +528,12 @@ def test_proposal_rejects_expiry_task_mutation_and_profile_version_change(
     try:
         agent = agents.initialize_default_agent(db)
         project = projects.create_project(db, ProjectCreate(name="Stale Proposals"))
+        workspace = _workspace(db, project.global_project_id)
         task = tasks.create_task(
             db, project.global_project_id,
             TaskCreate(
                 title="Summarize", description="Original text",
+                workspace_id=workspace.global_workspace_id,
                 acceptance_criteria=[AcceptanceCriterion(criterion_id="summary", description="Summary")],
             ),
         )
@@ -681,11 +704,13 @@ def test_selection_is_deterministic_and_respects_policy_and_disabled_state(
         assert cloud_req.selected is False
 
         project = projects.create_project(db, ProjectCreate(name="Agent Policy Project"))
+        workspace = _workspace(db, project.global_project_id)
         draft_task = tasks.create_task(
             db,
             project.global_project_id,
             TaskCreate(
                 title="Draft task",
+                workspace_id=workspace.global_workspace_id,
                 description="Summarize text",
                 acceptance_criteria=[
                     AcceptanceCriterion(criterion_id="ac-1", description="Clear summary")
@@ -728,11 +753,13 @@ def test_integration_with_orchestrator_preserves_1f_1g_and_blocks_disabled_agent
         )
 
         project = projects.create_project(db, ProjectCreate(name="Integration Project"))
+        workspace = _workspace(db, project.global_project_id)
         task = tasks.create_task(
             db,
             project.global_project_id,
             TaskCreate(
                 title="Summarize note",
+                workspace_id=workspace.global_workspace_id,
                 description="Saturn Nexus keeps human review authoritative.",
                 acceptance_criteria=[
                     AcceptanceCriterion(criterion_id="ac-1", description="Accurate summary")
